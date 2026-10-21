@@ -14,7 +14,5 @@ internal static class ContainerResourceStandardGaps
 {
     public static IReadOnlyDictionary<string, string> Open { get; } = new Dictionary<string, string>
     {
-        // Step 9 - storage queues removed (the definition's QueueName goes with them)
-        ["FunctionAppStorageAccountBinding: QueueNameSettingName is missing, so the app cannot be told the QueueName the definition declares"] = "step 9",
     };
 }

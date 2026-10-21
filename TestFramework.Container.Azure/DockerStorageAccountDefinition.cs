@@ -23,11 +23,6 @@ public abstract class DockerStorageAccountDefinition : DockerAzureDefinition
     protected virtual string? BlobContainerName => null;
 
     /// <summary>
-    /// The queue name declared in the storage account configuration, or <c>null</c> for none.
-    /// </summary>
-    protected virtual string? QueueName => null;
-
-    /// <summary>
     /// The table name declared in the storage account configuration, or <c>null</c> for none.
     /// </summary>
     protected virtual string? TableName => null;
@@ -36,13 +31,12 @@ public abstract class DockerStorageAccountDefinition : DockerAzureDefinition
     {
         ConnectionString = connectionString,
         BlobContainerName = BlobContainerName,
-        QueueName = QueueName,
         TableName = TableName,
     };
 
     internal bool TryCreateDefaultConfig(out StorageAccountConfig config)
     {
-        if (BlobContainerName is null && QueueName is null && TableName is null)
+        if (BlobContainerName is null && TableName is null)
         {
             config = default!;
             return false;

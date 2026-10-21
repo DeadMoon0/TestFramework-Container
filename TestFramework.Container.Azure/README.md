@@ -208,7 +208,7 @@ At runtime, the Function App definition is compiled into a descriptor that carri
 - dependency edges for graph validation and activation
 - resource bindings used to derive the actual app settings inside the Function App container
 
-A definition names its own resources - `BlobContainerName`, `TableName` and `QueueName` on a
+A definition names its own resources - `BlobContainerName` and `TableName` on a
 storage definition, `DatabaseName` and `ContainerName` on a Cosmos one - so a shared stack needs no configuration
 entries for them. A configuration entry for the same identifier still wins: a default is for what nobody wrote down.
 
