@@ -288,6 +288,8 @@ public class DockerAzureEnvironmentTests
                 ["CosmosDb:cosmos:ContainerName"] = "test-container",
                 ["ServiceBus:bus:ConnectionString"] = "Endpoint=sb://localhost/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=key=;",
                 ["ServiceBus:bus:RequiresSession"] = "false",
+                ["SqlDatabase:sql:ConnectionString"] = "Server=mssql,1433;Database=orders;User Id=sa;Password=pw;TrustServerCertificate=True",
+                ["SqlDatabase:sql:DatabaseName"] = "orders",
             })
             .BuildServiceProvider();
 
@@ -302,6 +304,7 @@ public class DockerAzureEnvironmentTests
         Assert.Equal(settings["StorageAccountConnectionString"], settings["AzureWebJobsStorage"]);
         Assert.DoesNotContain("accountkey=\"", settings["StorageAccountConnectionString"], StringComparison.OrdinalIgnoreCase);
         Assert.Equal("table-container", settings["StorageTableName"]);
+        Assert.Equal("blob-container", settings["StorageBlobContainerName"]);
         Assert.Contains(DockerAzureEnvironment.CosmosDbNetworkAlias, settings["CosmosDbConnectionString"]);
         Assert.DoesNotContain("accountkey=\"", settings["CosmosDbConnectionString"], StringComparison.OrdinalIgnoreCase);
         Assert.Equal("test-db", settings["CosmosDatabaseName"]);
@@ -311,6 +314,8 @@ public class DockerAzureEnvironmentTests
         Assert.Equal("processing-subscription", settings["ServiceBusTriggerSubscriptionName"]);
         Assert.Contains($"endpoint=sb://{DockerAzureEnvironment.ServiceBusNetworkAlias}/", settings["ServiceBusReplyConnectionString"], StringComparison.OrdinalIgnoreCase);
         Assert.Equal("processing-topic", settings["ServiceBusReplyTopicName"]);
+        Assert.Equal("Server=mssql,1433;Database=orders;User Id=sa;Password=pw;TrustServerCertificate=True", settings["SqlConnectionString"]);
+        Assert.Equal("orders", settings["SqlDatabaseName"]);
         Assert.DoesNotContain(FunctionAppResourceSettingNames.StorageIdentifier, settings.Keys);
         Assert.DoesNotContain(FunctionAppResourceSettingNames.CosmosIdentifier, settings.Keys);
         Assert.DoesNotContain(FunctionAppResourceSettingNames.ServiceBusTriggerIdentifier, settings.Keys);
@@ -749,8 +754,16 @@ public class DockerAzureEnvironmentTests
                 .UseStorageAccount<TestStorageDefinition>()
                 .UseCosmosDb<TestCosmosDefinition>()
                 .UseServiceBusTrigger<TestServiceBusDefinition>(d => d.Trigger)
-                .UseServiceBusReply<TestServiceBusDefinition>(d => d.Reply);
+                .UseServiceBusReply<TestServiceBusDefinition>(d => d.Reply)
+                .UseSqlDatabase<TestSqlDatabaseDefinition>();
         }
+    }
+
+    private sealed class TestSqlDatabaseDefinition : DockerSqlDatabaseDefinition
+    {
+        public override SqlDatabaseIdentifier Identifier => "sql";
+
+        protected override string? DatabaseName => "orders";
     }
 
     private sealed class ContractLoggingFunctionAppDefinition : DockerFunctionAppDefinition

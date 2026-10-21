@@ -332,51 +332,64 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
 
         foreach (FunctionAppResourceBinding binding in descriptor.ResourceBindings)
         {
-            switch (binding.Kind)
+            IReadOnlyDictionary<FunctionAppSetting, string?> values = BindingValues(binding, dockerEnvironment, context);
+            foreach ((FunctionAppSetting setting, string settingName) in binding.SettingNames)
             {
-                case FunctionAppResourceBindingKind.StorageAccount:
-                    StorageAccountConfig storage = context.Configured<StorageAccountConfig>(binding.ResourceIdentifier);
-                    string rewrittenStorage = dockerEnvironment.GetEndpointMap().RewriteStorageForContainer(storage.ConnectionString);
-                    settings[binding.PrimarySettingName] = rewrittenStorage;
-                    if (binding.SecondarySettingName is not null)
-                        settings[binding.SecondarySettingName] = rewrittenStorage;
-                    if (binding.TertiarySettingName is not null)
-                    {
-                        if (!string.IsNullOrWhiteSpace(storage.TableName))
-                            settings[binding.TertiarySettingName] = storage.TableName;
-                        else
-                            logger?.LogWarning($"Storage identifier '{binding.ResourceIdentifier}' does not define TableName, so Function App setting '{binding.TertiarySettingName}' was not populated.");
-                    }
-                    break;
-                case FunctionAppResourceBindingKind.CosmosDb:
-                    CosmosDbConfig cosmos = context.Configured<CosmosDbConfig>(binding.ResourceIdentifier);
-                    settings[binding.PrimarySettingName] = dockerEnvironment.GetEndpointMap().RewriteCosmosForContainer(cosmos.ConnectionString);
-                    if (binding.SecondarySettingName is not null)
-                        settings[binding.SecondarySettingName] = cosmos.DatabaseName;
-                    if (binding.TertiarySettingName is not null)
-                        settings[binding.TertiarySettingName] = cosmos.ContainerName;
-                    break;
-                case FunctionAppResourceBindingKind.ServiceBusTrigger:
-                    ServiceBusConfig triggerBus = context.Configured<ServiceBusConfig>(binding.ResourceIdentifier);
-                    settings[binding.PrimarySettingName] = dockerEnvironment.GetEndpointMap().RewriteServiceBusForContainer(triggerBus.ConnectionString);
-                    if (binding.ServiceBusEndpoint is { } triggerEndpoint)
-                    {
-                        if (binding.SecondarySettingName is not null)
-                            settings[binding.SecondarySettingName] = triggerEndpoint.EntityName;
-                        if (binding.TertiarySettingName is not null && triggerEndpoint.SubscriptionName is not null)
-                            settings[binding.TertiarySettingName] = triggerEndpoint.SubscriptionName;
-                    }
-                    break;
-                case FunctionAppResourceBindingKind.ServiceBusReply:
-                    ServiceBusConfig replyBus = context.Configured<ServiceBusConfig>(binding.ResourceIdentifier);
-                    settings[binding.PrimarySettingName] = dockerEnvironment.GetEndpointMap().RewriteServiceBusForContainer(replyBus.ConnectionString);
-                    if (binding.ServiceBusEndpoint is { } replyEndpoint && binding.SecondarySettingName is not null)
-                        settings[binding.SecondarySettingName] = replyEndpoint.EntityName;
-                    break;
+                if (values.TryGetValue(setting, out string? value) && !string.IsNullOrWhiteSpace(value))
+                    settings[settingName] = value;
+                else
+                    logger?.LogWarning($"Identifier '{binding.ResourceIdentifier}' does not define a {setting}, so Function App setting '{settingName}' was not populated.");
             }
         }
 
         return settings;
+    }
+
+    /// <summary>What one bound resource can hand the app, each value as the container sees it.</summary>
+    private static IReadOnlyDictionary<FunctionAppSetting, string?> BindingValues(FunctionAppResourceBinding binding, DockerAzureEnvironment dockerEnvironment, RunContext context)
+    {
+        DockerEndpointMap endpoints = dockerEnvironment.GetEndpointMap();
+        switch (binding.Kind)
+        {
+            case FunctionAppResourceBindingKind.StorageAccount:
+                StorageAccountConfig storage = context.Configured<StorageAccountConfig>(binding.ResourceIdentifier);
+                string storageConnection = endpoints.RewriteStorageForContainer(storage.ConnectionString);
+                return new Dictionary<FunctionAppSetting, string?>
+                {
+                    [FunctionAppSetting.Connection] = storageConnection,
+                    [FunctionAppSetting.HostStorage] = storageConnection,
+                    [FunctionAppSetting.BlobContainerName] = storage.BlobContainerName,
+                    [FunctionAppSetting.TableName] = storage.TableName,
+                };
+            case FunctionAppResourceBindingKind.CosmosDb:
+                CosmosDbConfig cosmos = context.Configured<CosmosDbConfig>(binding.ResourceIdentifier);
+                return new Dictionary<FunctionAppSetting, string?>
+                {
+                    [FunctionAppSetting.Connection] = endpoints.RewriteCosmosForContainer(cosmos.ConnectionString),
+                    [FunctionAppSetting.DatabaseName] = cosmos.DatabaseName,
+                    [FunctionAppSetting.ContainerName] = cosmos.ContainerName,
+                };
+            case FunctionAppResourceBindingKind.SqlDatabase:
+                // Published from the network's viewpoint by the SQL component itself, so nothing is parsed and patched.
+                return new Dictionary<FunctionAppSetting, string?>
+                {
+                    [FunctionAppSetting.Connection] = context.Values.Require(
+                        ValueRef.For(AzureResourceKinds.SqlDatabase, binding.ResourceIdentifier, ValueNames.ConnectionString),
+                        ResourceVantage.Network),
+                    [FunctionAppSetting.DatabaseName] = context.Configured<SqlDatabaseConfig>(binding.ResourceIdentifier).DatabaseName,
+                };
+            case FunctionAppResourceBindingKind.ServiceBusTrigger:
+            case FunctionAppResourceBindingKind.ServiceBusReply:
+                ServiceBusConfig bus = context.Configured<ServiceBusConfig>(binding.ResourceIdentifier);
+                return new Dictionary<FunctionAppSetting, string?>
+                {
+                    [FunctionAppSetting.Connection] = endpoints.RewriteServiceBusForContainer(bus.ConnectionString),
+                    [FunctionAppSetting.EntityName] = binding.ServiceBusEndpoint?.EntityName,
+                    [FunctionAppSetting.SubscriptionName] = binding.ServiceBusEndpoint?.SubscriptionName,
+                };
+            default:
+                throw new ArgumentOutOfRangeException(nameof(binding), binding.Kind, "Unknown Function App binding kind.");
+        }
     }
 
 }

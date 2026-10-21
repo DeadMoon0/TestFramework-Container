@@ -64,23 +64,36 @@ internal sealed class MsSqlEnvComponent : DockerAzureEnvComponent
         {
             await container.StartAsync(context.Deadline.Token).ConfigureAwait(false);
 
-            string connectionString = container.GetConnectionString();
-            await ContainerReadiness.WaitForSqlAsync(connectionString, dockerEnvironment.GetMsSqlReadinessTimeout(), "the SQL container", context.Deadline.Token).ConfigureAwait(false);
-            ConnectionStringGuards.EnsureSql(connectionString);
+            string serverConnectionString = container.GetConnectionString();
+            await ContainerReadiness.WaitForSqlAsync(serverConnectionString, dockerEnvironment.GetMsSqlReadinessTimeout(), "the SQL container", context.Deadline.Token).ConfigureAwait(false);
+            ConnectionStringGuards.EnsureSql(serverConnectionString);
 
-            // The last of these in the family, and it published rather than writing. A DbContext used to take its
-            // connection string when its registration was built, from a service provider with no run in sight, so
-            // writing this store was the only channel that reached one. SqlDbContextRegistry now builds a context
-            // from options the framework points at the run's database, which removed the need for the channel
-            // instead of hiding it.
+            // Each identifier is served by the database it declares, from both viewpoints. The server's own
+            // connection string names master, and publishing that for every identifier put every test's rows in
+            // master while the per-run reset recreated a database nothing connected to - and gave a Function App
+            // in the same network no address it could reach. TestFramework.Container.Web's SQL component already
+            // worked this way.
             foreach (string identifier in dockerEnvironment.UsedSqlDatabaseIdentifiers)
             {
+                string databaseName = context.Values.Require(
+                    ValueRef.For(AzureResourceKinds.SqlDatabase, identifier, AzureResourceKinds.DatabaseNameValue),
+                    ResourceVantage.Host);
+
+                if (!SqlDatabaseLifecycle.IsProtected(databaseName))
+                    await SqlDatabaseLifecycle.EnsureExistsAsync(serverConnectionString, databaseName, context.Deadline.Token).ConfigureAwait(false);
+
                 resources.Produce(
                     AzureResourceKinds.SqlDatabaseKind,
                     identifier,
                     ValueNames.ConnectionString,
                     ResourceVantage.Host,
-                    connectionString);
+                    ContainerEndpoints.HostSqlConnectionString(container, databaseName, MsSqlContainerOptions.UserName, password));
+                resources.Produce(
+                    AzureResourceKinds.SqlDatabaseKind,
+                    identifier,
+                    ValueNames.ConnectionString,
+                    ResourceVantage.Network,
+                    ContainerEndpoints.NetworkSqlConnectionString(ServiceBusBuilder.DatabaseNetworkAlias, databaseName, MsSqlContainerOptions.UserName, password));
             }
 
             return new MsSqlRuntimeState(container, password);

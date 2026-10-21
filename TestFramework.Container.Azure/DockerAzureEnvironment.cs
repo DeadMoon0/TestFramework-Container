@@ -207,8 +207,9 @@ public sealed partial class DockerAzureEnvironment : EnvironmentProviderBase, IR
     /// Maps the resource bindings of a single Function App onto the environment components that back them.
     /// </summary>
     /// <remarks>
-    /// MsSql is deliberately absent: the Service Bus component already names it as a dependency and the component
-    /// graph walks dependencies transitively.
+    /// A Service Bus binding does not add MsSql itself: the Service Bus component already names it as a dependency
+    /// and the component graph walks dependencies transitively. A SQL database binding does, because there the app
+    /// talks to the server directly.
     /// </remarks>
     internal IReadOnlyCollection<EnvComponentIdentifier> GetFunctionAppResourceComponents(FunctionAppIdentifier identifier)
     {
@@ -225,6 +226,9 @@ public sealed partial class DockerAzureEnvironment : EnvironmentProviderBase, IR
                     break;
                 case FunctionAppResourceBindingKind.CosmosDb:
                     components.Add(CosmosDbComponentId);
+                    break;
+                case FunctionAppResourceBindingKind.SqlDatabase:
+                    components.Add(MsSqlComponentId);
                     break;
                 case FunctionAppResourceBindingKind.ServiceBusTrigger:
                 case FunctionAppResourceBindingKind.ServiceBusReply:

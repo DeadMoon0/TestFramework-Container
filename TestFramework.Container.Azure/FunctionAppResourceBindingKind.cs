@@ -4,6 +4,7 @@ internal enum FunctionAppResourceBindingKind
 {
     StorageAccount,
     CosmosDb,
+    SqlDatabase,
     ServiceBusTrigger,
     ServiceBusReply,
 }

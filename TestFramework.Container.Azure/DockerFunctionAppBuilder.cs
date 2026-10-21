@@ -48,9 +48,11 @@ public sealed class DockerFunctionAppBuilder
         ReplaceResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.StorageAccount,
             definition.Identifier,
-            binding.ConnectionSettingName,
-            binding.HostStorageSettingName,
-            binding.TableNameSettingName));
+            FunctionAppResourceBinding.Names(
+                (FunctionAppSetting.Connection, binding.ConnectionSettingName),
+                (FunctionAppSetting.HostStorage, binding.HostStorageSettingName),
+                (FunctionAppSetting.BlobContainerName, binding.BlobContainerNameSettingName),
+                (FunctionAppSetting.TableName, binding.TableNameSettingName))));
         return this;
     }
 
@@ -79,9 +81,45 @@ public sealed class DockerFunctionAppBuilder
         ReplaceResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.CosmosDb,
             definition.Identifier,
-            binding.ConnectionSettingName,
-            binding.DatabaseSettingName,
-            binding.ContainerSettingName));
+            FunctionAppResourceBinding.Names(
+                (FunctionAppSetting.Connection, binding.ConnectionSettingName),
+                (FunctionAppSetting.DatabaseName, binding.DatabaseNameSettingName),
+                (FunctionAppSetting.ContainerName, binding.ContainerNameSettingName))));
+        return this;
+    }
+
+    /// <summary>
+    /// Binds a SQL database definition into the Function App container settings, under the default setting names.
+    /// </summary>
+    /// <typeparam name="TSql">The SQL database definition.</typeparam>
+    /// <returns>This builder.</returns>
+    public DockerFunctionAppBuilder UseSqlDatabase<TSql>()
+        where TSql : DockerSqlDatabaseDefinition, new()
+        => UseSqlDatabase<TSql>(FunctionAppSqlDatabaseBinding.Default);
+
+    /// <summary>
+    /// Binds a SQL database definition into the Function App container settings.
+    /// </summary>
+    /// <remarks>
+    /// The app receives the in-network address of the database the definition declares - the same database the
+    /// run's own SQL artifacts and contexts use - so a row the test seeds is a row the app reads.
+    /// </remarks>
+    /// <typeparam name="TSql">The SQL database definition.</typeparam>
+    /// <param name="binding">Which app settings carry what, and whether the server is shared.</param>
+    /// <returns>This builder.</returns>
+    public DockerFunctionAppBuilder UseSqlDatabase<TSql>(FunctionAppSqlDatabaseBinding binding)
+        where TSql : DockerSqlDatabaseDefinition, new()
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+
+        TSql definition = new();
+        AddDependency(typeof(TSql), binding.Ownership);
+        ReplaceResourceBinding(new FunctionAppResourceBinding(
+            FunctionAppResourceBindingKind.SqlDatabase,
+            definition.Identifier,
+            FunctionAppResourceBinding.Names(
+                (FunctionAppSetting.Connection, binding.ConnectionSettingName),
+                (FunctionAppSetting.DatabaseName, binding.DatabaseNameSettingName))));
         return this;
     }
 
@@ -114,9 +152,10 @@ public sealed class DockerFunctionAppBuilder
         ReplaceResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.ServiceBusTrigger,
             definition.Identifier,
-            binding.ConnectionSettingName,
-            binding.EntitySettingName,
-            binding.SubscriptionSettingName,
+            FunctionAppResourceBinding.Names(
+                (FunctionAppSetting.Connection, binding.ConnectionSettingName),
+                (FunctionAppSetting.EntityName, binding.EntitySettingName),
+                (FunctionAppSetting.SubscriptionName, binding.SubscriptionSettingName)),
             endpoint));
         AddServiceBusTopologySource(definition.GetTopologySource());
         return this;
@@ -151,9 +190,10 @@ public sealed class DockerFunctionAppBuilder
         ReplaceResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.ServiceBusReply,
             definition.Identifier,
-            binding.ConnectionSettingName,
-            binding.EntitySettingName,
-            ServiceBusEndpoint: endpoint));
+            FunctionAppResourceBinding.Names(
+                (FunctionAppSetting.Connection, binding.ConnectionSettingName),
+                (FunctionAppSetting.EntityName, binding.EntitySettingName)),
+            endpoint));
         AddServiceBusTopologySource(definition.GetTopologySource());
         return this;
     }

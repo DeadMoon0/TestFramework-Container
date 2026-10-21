@@ -21,6 +21,9 @@ public sealed record FunctionAppStorageAccountBinding
     /// <summary>The app setting carrying the Functions host's own storage connection string.</summary>
     public string HostStorageSettingName { get; init; } = "AzureWebJobsStorage";
 
+    /// <summary>The app setting carrying the blob container name, or <see langword="null"/> to inject none.</summary>
+    public string? BlobContainerNameSettingName { get; init; } = "StorageBlobContainerName";
+
     /// <summary>The app setting carrying the table name, or <see langword="null"/> to inject none.</summary>
     public string? TableNameSettingName { get; init; } = "StorageTableName";
 
@@ -40,12 +43,33 @@ public sealed record FunctionAppCosmosDbBinding
     public string ConnectionSettingName { get; init; } = "CosmosDbConnectionString";
 
     /// <summary>The app setting carrying the database name.</summary>
-    public string DatabaseSettingName { get; init; } = "CosmosDatabaseName";
+    public string DatabaseNameSettingName { get; init; } = "CosmosDatabaseName";
 
     /// <summary>The app setting carrying the container name.</summary>
-    public string ContainerSettingName { get; init; } = "CosmosContainerName";
+    public string ContainerNameSettingName { get; init; } = "CosmosContainerName";
 
     /// <summary>Whether the Cosmos emulator may be shared with other definitions.</summary>
+    public DependencyOwnership Ownership { get; init; } = DependencyOwnership.Shared;
+}
+
+/// <summary>
+/// How a SQL database definition is bound into a Function App container.
+/// </summary>
+public sealed record FunctionAppSqlDatabaseBinding
+{
+    /// <summary>The defaults.</summary>
+    public static FunctionAppSqlDatabaseBinding Default { get; } = new();
+
+    /// <summary>
+    /// The app setting carrying the connection string - the in-network address of the declared database, so the app
+    /// and the test read and write the same rows.
+    /// </summary>
+    public string ConnectionSettingName { get; init; } = "SqlConnectionString";
+
+    /// <summary>The app setting carrying the database name, or <see langword="null"/> to inject none.</summary>
+    public string? DatabaseNameSettingName { get; init; } = "SqlDatabaseName";
+
+    /// <summary>Whether the SQL server may be shared with other definitions.</summary>
     public DependencyOwnership Ownership { get; init; } = DependencyOwnership.Shared;
 }
 
