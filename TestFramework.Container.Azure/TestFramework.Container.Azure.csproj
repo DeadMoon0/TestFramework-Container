@@ -5,7 +5,7 @@
 		<IsTestProject>false</IsTestProject>
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<Title>TestFramework.Container.Azure</Title>
-		<Version>0.6.0</Version>
+		<Version>0.7.0</Version>
 		<Authors>DeadMoon0</Authors>
 		<Product>TestFramework</Product>
 		<Description>Docker-backed environment providers for TestFramework timelines for Azure components.</Description>
@@ -17,7 +17,7 @@
 		<PackageTags>Test;UnitTest;IntegrationTest;Framework;Timeline;Docker;Azure</PackageTags>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<Copyright>Copyright (c) DeadMoon0 2026</Copyright>
-		<PackageReleaseNotes>BREAKING - needs TestFramework.Core 0.7.0, TestFramework.Config 0.4.0 and TestFramework.Azure 0.5.0; ConfigureDockerAzureCosmosEmulator() is AddDockerAzure(), and a Service Bus topology must be described with ConfigureServiceBusTopology or the run is refused while it is planned. BREAKING - renamed as in TestFramework.Azure: UseStorageAccount, UseCosmosDb, DockerStorageAccountDefinition, DockerCosmosDbDefinition, DockerSqlDatabaseDefinition, FunctionAppStorageAccountBinding, FunctionAppCosmosDbBinding, the Used*Identifiers lists, and the overrides QueueName, TableName and RequiresSession; the Use* bindings take a binding record instead of optional names. DockerAzureEnvironment hands each run its own instance, so read the used identifiers from run.Environment after a run.</PackageReleaseNotes>
+		<PackageReleaseNotes>BREAKING - needs TestFramework.Core 0.8.0, TestFramework.Config 0.5.0 and TestFramework.Azure 0.6.0; FunctionAppCosmosDbBinding's DatabaseSettingName and ContainerSettingName are DatabaseNameSettingName and ContainerNameSettingName, and DockerStorageAccountDefinition has no QueueName. Fixed: each SQL identifier is served by the database it declares - it was master - from the host and from the container network. New: UseSqlDatabase&lt;T&gt;() and a blob container app setting for a Function App.</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -58,9 +58,9 @@
 		<PackageReference Include="Testcontainers.CosmosDb" Version="4.11.0" />
 		<PackageReference Include="Testcontainers.MsSql" Version="4.11.0" />
 		<PackageReference Include="Testcontainers.ServiceBus" Version="4.11.0" />
-		<PackageReference Include="TestFramework.Azure" Version="0.5.0" />
-		<PackageReference Include="TestFramework.Config" Version="0.4.0" />
-		<PackageReference Include="TestFramework.Core" Version="0.7.2" />
+		<PackageReference Include="TestFramework.Azure" Version="0.6.0" />
+		<PackageReference Include="TestFramework.Config" Version="0.5.0" />
+		<PackageReference Include="TestFramework.Core" Version="0.8.0" />
 	</ItemGroup>
 
 	<ItemGroup>
