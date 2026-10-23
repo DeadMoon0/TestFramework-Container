@@ -45,7 +45,7 @@ public sealed class DockerFunctionAppBuilder
 
         TStorage definition = new();
         AddDependency(typeof(TStorage), binding.Ownership);
-        ReplaceResourceBinding(new FunctionAppResourceBinding(
+        AddResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.StorageAccount,
             definition.Identifier,
             FunctionAppResourceBinding.Names(
@@ -78,7 +78,7 @@ public sealed class DockerFunctionAppBuilder
 
         TCosmos definition = new();
         AddDependency(typeof(TCosmos), binding.Ownership);
-        ReplaceResourceBinding(new FunctionAppResourceBinding(
+        AddResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.CosmosDb,
             definition.Identifier,
             FunctionAppResourceBinding.Names(
@@ -114,7 +114,7 @@ public sealed class DockerFunctionAppBuilder
 
         TSql definition = new();
         AddDependency(typeof(TSql), binding.Ownership);
-        ReplaceResourceBinding(new FunctionAppResourceBinding(
+        AddResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.SqlDatabase,
             definition.Identifier,
             FunctionAppResourceBinding.Names(
@@ -149,7 +149,7 @@ public sealed class DockerFunctionAppBuilder
         TServiceBus definition = new();
         DockerServiceBusEndpoint endpoint = endpointSelector(definition);
         AddDependency(typeof(TServiceBus), binding.Ownership);
-        ReplaceResourceBinding(new FunctionAppResourceBinding(
+        AddResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.ServiceBusTrigger,
             definition.Identifier,
             FunctionAppResourceBinding.Names(
@@ -187,7 +187,7 @@ public sealed class DockerFunctionAppBuilder
         TServiceBus definition = new();
         DockerServiceBusEndpoint endpoint = endpointSelector(definition);
         AddDependency(typeof(TServiceBus), binding.Ownership);
-        ReplaceResourceBinding(new FunctionAppResourceBinding(
+        AddResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.ServiceBusReply,
             definition.Identifier,
             FunctionAppResourceBinding.Names(
@@ -220,11 +220,50 @@ public sealed class DockerFunctionAppBuilder
         _dependencies[dependencyType] = dependency;
     }
 
-    private void ReplaceResourceBinding(FunctionAppResourceBinding binding)
+    /// <summary>
+    /// Adds a binding, and refuses one that would write a different value into a setting another binding writes.
+    /// </summary>
+    /// <remarks>
+    /// A Function App routinely binds several resources of one kind - two triggers, a connection under two setting
+    /// names - so a second binding of a kind is added, not swapped for the first. Replacing it used to drop the
+    /// earlier binding without a word, and the host then started without a setting nobody could see was missing.
+    /// Two bindings may name the same setting only when they would write the same value into it, as every storage
+    /// binding does with <c>AzureWebJobsStorage</c>.
+    /// </remarks>
+    private void AddResourceBinding(FunctionAppResourceBinding binding)
     {
-        ResourceBindings.RemoveAll(existing => existing.Kind == binding.Kind);
+        foreach ((FunctionAppSetting setting, string name) in binding.SettingNames)
+        {
+            foreach (FunctionAppResourceBinding existing in ResourceBindings)
+            {
+                foreach ((FunctionAppSetting existingSetting, string existingName) in existing.SettingNames)
+                {
+                    if (string.Equals(existingName, name, StringComparison.OrdinalIgnoreCase)
+                        && !WritesTheSameValue(existing, existingSetting, binding, setting))
+                    {
+                        throw new FrameworkConfigurationException(
+                            $"App setting '{name}' is bound twice with different values: by the {existing.Kind} binding of '{existing.ResourceIdentifier}' and by the {binding.Kind} binding of '{binding.ResourceIdentifier}'.")
+                        {
+                            RecoverySteps = ["Give one of the two bindings its own setting name."],
+                        };
+                    }
+                }
+            }
+        }
+
         ResourceBindings.Add(binding);
     }
+
+    // The same value is the same setting of the same resource - and for an entity or subscription name, the same
+    // endpoint too. A connection is the resource's whichever endpoint the binding selected.
+    private static bool WritesTheSameValue(FunctionAppResourceBinding left, FunctionAppSetting leftSetting, FunctionAppResourceBinding right, FunctionAppSetting rightSetting)
+        => left.Kind == right.Kind
+            && leftSetting == rightSetting
+            && string.Equals(left.ResourceIdentifier, right.ResourceIdentifier, StringComparison.Ordinal)
+            && (leftSetting is not (FunctionAppSetting.EntityName or FunctionAppSetting.SubscriptionName)
+                || (left.ServiceBusEndpoint?.Kind == right.ServiceBusEndpoint?.Kind
+                    && string.Equals(left.ServiceBusEndpoint?.EntityName, right.ServiceBusEndpoint?.EntityName, StringComparison.Ordinal)
+                    && string.Equals(left.ServiceBusEndpoint?.SubscriptionName, right.ServiceBusEndpoint?.SubscriptionName, StringComparison.Ordinal)));
 
     private void AddServiceBusTopologySource(ServiceBusTopologySource? source)
     {

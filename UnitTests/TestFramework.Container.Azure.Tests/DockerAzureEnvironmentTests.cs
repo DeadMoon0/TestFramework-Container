@@ -349,6 +349,42 @@ public class DockerAzureEnvironmentTests
     }
 
     /// <summary>
+    /// A Function App can bind several resources of one kind, each under its own setting names.
+    /// </summary>
+    /// <remarks>
+    /// A second binding of a kind used to replace the first without a word, and the host started without the
+    /// setting the dropped binding wrote.
+    /// </remarks>
+    [Fact]
+    public void ASecondBindingOfAKindIsAddedNotSwapped()
+    {
+        DockerFunctionAppBuilder builder = new DockerFunctionAppBuilder()
+            .UseServiceBusTrigger<TestServiceBusDefinition>(_ => DockerServiceBusEndpoint.TopicSubscription("steps", "default"),
+                new FunctionAppServiceBusTriggerBinding { EntitySettingName = "StepsTopic", SubscriptionSettingName = "StepsSubscription" })
+            .UseServiceBusTrigger<TestServiceBusDefinition>(_ => DockerServiceBusEndpoint.TopicSubscription("channel-out", "mock"),
+                new FunctionAppServiceBusTriggerBinding { EntitySettingName = "MockTopic", SubscriptionSettingName = "MockSubscription" })
+            .UseStorageAccount<TestStorageDefinition>(new FunctionAppStorageAccountBinding { ConnectionSettingName = "DefaultStorage" })
+            .UseStorageAccount<TestStorageDefinition>(new FunctionAppStorageAccountBinding { ConnectionSettingName = "MapsStorage" });
+
+        Assert.Equal(4, builder.ResourceBindings.Count);
+    }
+
+    /// <summary>
+    /// Two bindings that would write different values into one app setting are refused when they are declared.
+    /// </summary>
+    [Fact]
+    public void TwoBindingsWritingDifferentValuesIntoOneSettingAreRefused()
+    {
+        DockerFunctionAppBuilder builder = new DockerFunctionAppBuilder()
+            .UseServiceBusTrigger<TestServiceBusDefinition>(_ => DockerServiceBusEndpoint.TopicSubscription("steps", "default"));
+
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() =>
+            builder.UseServiceBusTrigger<TestServiceBusDefinition>(_ => DockerServiceBusEndpoint.TopicSubscription("channel-out", "mock")));
+
+        Assert.Contains("is bound twice with different values", refusal.Message);
+    }
+
+    /// <summary>
     /// The secrets file a Functions host container starts with holds the keys the definition declares.
     /// </summary>
     [Fact]
