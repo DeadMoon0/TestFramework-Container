@@ -51,6 +51,12 @@ internal sealed class DockerEndpointMap
     {
         DbConnectionStringBuilder builder = CreateBuilder(connectionString);
         builder["AccountEndpoint"] = BuildAliasEndpoint(DockerAzureEnvironment.CosmosDbNetworkAlias, 8081, "https").ToString();
+
+        // The emulator serves a self-signed certificate for 'localhost', which no application container trusts and
+        // whose name does not match the network alias. The test process handles that in its own client; an app in a
+        // container only has the connection string, and the Cosmos SDK reads this switch from it - it exists for
+        // the emulator.
+        builder["DisableServerCertificateValidation"] = "True";
         return SerializeConnectionString(builder);
     }
 

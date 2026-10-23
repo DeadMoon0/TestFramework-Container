@@ -470,6 +470,10 @@ public class DockerAzureEnvironmentTests
 
         Assert.Contains($"AccountEndpoint=https://{DockerAzureEnvironment.CosmosDbNetworkAlias}:8081/", rewritten, StringComparison.Ordinal);
         Assert.DoesNotContain("accountkey=\"", rewritten, StringComparison.OrdinalIgnoreCase);
+
+        // An app in a container cannot trust the emulator's self-signed certificate; without this every Cosmos call
+        // it makes fails the TLS handshake.
+        Assert.Contains("DisableServerCertificateValidation=True", rewritten, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
