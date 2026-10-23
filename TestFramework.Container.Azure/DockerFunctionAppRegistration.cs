@@ -44,6 +44,11 @@ internal sealed class DockerFunctionAppRegistration
     internal Dictionary<string, string> AdditionalSettings { get; } = [];
 
     /// <summary>
+    /// The keys the host container starts with and publishes to the run.
+    /// </summary>
+    internal FunctionAppKeys Keys { get; private set; } = null!;
+
+    /// <summary>
     /// Registers a Function App served from a declared source.
     /// </summary>
     /// <param name="identifier">The identifier the configuration store uses.</param>
@@ -53,7 +58,7 @@ internal sealed class DockerFunctionAppRegistration
     {
         ArgumentNullException.ThrowIfNull(source);
 
-        DockerFunctionAppRegistration registration = new(identifier, source);
+        DockerFunctionAppRegistration registration = new(identifier, source) { Keys = FunctionAppKeys.Declared(identifier, FunctionAppKeys.DefaultCode(identifier), FunctionAppKeys.DefaultAdminCode(identifier)) };
         Builder builder = new(registration);
         configure?.Invoke(builder);
         return registration;
@@ -93,6 +98,17 @@ internal sealed class DockerFunctionAppRegistration
         public Builder WithAppSetting(string key, string value)
         {
             registration.AdditionalSettings[key] = value;
+            return this;
+        }
+
+        /// <summary>
+        /// Sets the keys the host container starts with.
+        /// </summary>
+        /// <param name="keys">The keys.</param>
+        public Builder WithKeys(FunctionAppKeys keys)
+        {
+            ArgumentNullException.ThrowIfNull(keys);
+            registration.Keys = keys;
             return this;
         }
     }

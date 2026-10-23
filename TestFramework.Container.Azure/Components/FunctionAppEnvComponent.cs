@@ -32,6 +32,9 @@ namespace TestFramework.Container.Azure.Components;
 internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : DockerAzureEnvComponent
 {
     private const string FunctionAppRoot = "/home/site/wwwroot";
+
+    // Where the Functions host images read the host's keys when AzureWebJobsSecretStorageType is "files".
+    private const string HostSecretsPath = "/azure-functions-host/Secrets/host.json";
     private static readonly TimeSpan FunctionAppReadyTimeout = TimeSpan.FromMinutes(4);
 
     public override EnvComponentIdentifier Id => DockerAzureEnvironment.FunctionAppComponentId;
@@ -80,6 +83,11 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
                 ValueNames.BaseUrl,
                 ResourceVantage.Host,
                 app.BaseUrl);
+
+            // The keys the container was started with. Published, not just declared, so they take precedence over
+            // whatever a configuration entry says: the run calls the host with the key the host holds.
+            PublishOn(context).Produce(AzureResourceKinds.FunctionAppKind, app.Identifier, AzureResourceKinds.CodeValue, app.Keys.Code);
+            PublishOn(context).Produce(AzureResourceKinds.FunctionAppKind, app.Identifier, AzureResourceKinds.AdminCodeValue, app.Keys.AdminCode);
         }
 
         return new FunctionAppComponentState(started);
@@ -120,9 +128,13 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
         appSettings["ASPNETCORE_URLS"] = "http://0.0.0.0:80";
         appSettings["PORT"] = "80";
         appSettings["WEBSITES_PORT"] = "80";
+
+        // The host reads its keys from the secrets file the container starts with, instead of generating keys of
+        // its own into storage where nothing in the run could read them.
+        appSettings["AzureWebJobsSecretStorageType"] = "files";
         logger.LogInformation("Function App '{0}' app settings keys: {1}", identifier, string.Join(", ", appSettings.Keys.OrderBy(x => x, StringComparer.Ordinal)));
 
-        return new PlannedFunctionApp(identifier, image, payloadDirectory, appSettings, plan);
+        return new PlannedFunctionApp(identifier, image, payloadDirectory, appSettings, plan, registration.Keys);
     }
 
     /// <summary>
@@ -250,7 +262,8 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
             .WithNetwork(network)
             .WithPortBinding(80, true)
             .WithCreateParameterModifier(ContainerPortBinding.Apply)
-            .WithBindMount(plan.PayloadDirectory, FunctionAppRoot, AccessMode.ReadOnly);
+            .WithBindMount(plan.PayloadDirectory, FunctionAppRoot, AccessMode.ReadOnly)
+            .WithResourceMapping(plan.Keys.ToHostSecretsFile(plan.Identifier), HostSecretsPath);
 
         foreach ((string key, string value) in plan.AppSettings)
             builder = builder.WithEnvironment(key, value);
@@ -267,13 +280,13 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
             await ContainerReadiness.WaitForHttpAsync(new Uri(baseUrl), "admin/host/status", FunctionAppReadyTimeout, $"Function App '{plan.Identifier}'", logger, cancellationToken).ConfigureAwait(false);
             logger.LogInformation("Function App '{0}' is reachable at '{1}'.", plan.Identifier, baseUrl);
 
-            return new StartedFunctionApp(plan.Identifier, container, baseUrl, plan.PayloadDirectory, plan.Plan);
+            return new StartedFunctionApp(plan.Identifier, container, baseUrl, plan.PayloadDirectory, plan.Plan, plan.Keys);
         }).ConfigureAwait(false);
     }
 
-    private sealed record PlannedFunctionApp(string Identifier, string Image, string PayloadDirectory, IReadOnlyDictionary<string, string> AppSettings, ContainerSourcePlan Plan);
+    private sealed record PlannedFunctionApp(string Identifier, string Image, string PayloadDirectory, IReadOnlyDictionary<string, string> AppSettings, ContainerSourcePlan Plan, FunctionAppKeys Keys);
 
-    private sealed record StartedFunctionApp(string Identifier, IContainer Container, string BaseUrl, string PayloadDirectory, ContainerSourcePlan Plan);
+    private sealed record StartedFunctionApp(string Identifier, IContainer Container, string BaseUrl, string PayloadDirectory, ContainerSourcePlan Plan, FunctionAppKeys Keys);
 
     private sealed record FunctionAppComponentState(IReadOnlyList<StartedFunctionApp> Apps);
 

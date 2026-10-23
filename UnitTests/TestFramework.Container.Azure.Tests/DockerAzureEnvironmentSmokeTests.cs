@@ -27,6 +27,7 @@ using TestFramework.Core.Timelines.Builder.TimelineBuilder;
 using TestFramework.Core.Timelines.Builder.TimelineRunBuilder;
 using TestFramework.Core.Variables;
 using System.Net;
+using System.Net.Http;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -231,6 +232,23 @@ public class DockerAzureEnvironmentSmokeTests
 
         run.EnsureRanToCompletion();
         Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.FunctionAppComponentId));
+    }
+
+    [Fact]
+    [Trait("Category", "DockerSmoke")]
+    public async Task Timeline_CallsAFunctionLevelEndpoint_WithTheKeysTheContainerStartedWith()
+    {
+        // Before the container was given keys, the host generated its own and every call above anonymous got 401.
+        Timeline timeline = Timeline.Create()
+            .Trigger(AzureExt.Trigger.FunctionApp.Http("func").SelectFunction("KeyedHttp", HttpMethod.Post).Call())
+                .GetStatusCode("status")
+                .WithTimeout(TimeSpan.FromMinutes(1))
+            .Build();
+
+        TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync();
+
+        run.EnsureRanToCompletion();
+        run.Variable<HttpStatusCode>("status").Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

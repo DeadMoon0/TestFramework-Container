@@ -341,8 +341,28 @@ public class DockerAzureEnvironmentTests
         IReadOnlyDictionary<ValueKey, string> declared = DeclaredValues(environment, AzureResourceKinds.FunctionApp, "auto-func");
 
         Assert.Equal("http://localhost/", declared[new ValueKey(ValueNames.BaseUrl, ResourceVantage.Host)]);
-        Assert.Equal("unused", declared[new ValueKey(AzureResourceKinds.CodeValue)]);
-        Assert.Equal("unused", declared[new ValueKey(AzureResourceKinds.AdminCodeValue)]);
+
+        // No keys declared: the container publishes the keys it was started with, so a declared one could only
+        // ever be a second, drifting copy.
+        Assert.False(declared.ContainsKey(new ValueKey(AzureResourceKinds.CodeValue)));
+        Assert.False(declared.ContainsKey(new ValueKey(AzureResourceKinds.AdminCodeValue)));
+    }
+
+    /// <summary>
+    /// The secrets file a Functions host container starts with holds the keys the definition declares.
+    /// </summary>
+    [Fact]
+    public void TheHostSecretsFileCarriesTheDefinitionsKeys()
+    {
+        SynthesizedFunctionAppDefinition definition = new();
+        FunctionAppKeys keys = FunctionAppKeys.Declared("auto-func", definition.Code, definition.AdminCode);
+
+        Newtonsoft.Json.Linq.JObject secrets = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(keys.ToHostSecretsFile("auto-func")));
+
+        Assert.Equal(definition.AdminCode, (string?)secrets["masterKey"]!["value"]);
+        Assert.False((bool)secrets["masterKey"]!["encrypted"]!);
+        Assert.Equal("default", (string?)secrets["functionKeys"]![0]!["name"]);
+        Assert.Equal(definition.Code, (string?)secrets["functionKeys"]![0]!["value"]);
     }
 
     /// <summary>

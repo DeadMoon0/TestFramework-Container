@@ -13,7 +13,6 @@ namespace TestFramework.Container.Azure;
 public abstract class DockerFunctionAppDefinition : DockerAzureDefinition
 {
     private const string SynthesizedBaseUrl = "http://localhost/";
-    private const string SynthesizedHostKey = "unused";
 
     /// <summary>
     /// The Function App identifier steps and configuration refer to.
@@ -44,18 +43,33 @@ public abstract class DockerFunctionAppDefinition : DockerAzureDefinition
     };
 
     /// <summary>
+    /// The function key the Functions host container starts with - the key every function-level endpoint accepts.
+    /// </summary>
+    /// <remarks>
+    /// The container is started with this key, and once it runs the key is published to the run as the Function
+    /// App's <c>Code</c>. A published value takes precedence over a declared one, so a key in a configuration entry
+    /// cannot drift from the one the host holds.
+    /// </remarks>
+    public virtual string Code => FunctionAppKeys.DefaultCode(Identifier);
+
+    /// <summary>
+    /// The master key the Functions host container starts with, which admin calls use.
+    /// </summary>
+    /// <remarks>Started with and published like <see cref="Code"/>, as the Function App's <c>AdminCode</c>.</remarks>
+    public virtual string AdminCode => FunctionAppKeys.DefaultAdminCode(Identifier);
+
+    /// <summary>
     /// The Function App configuration this definition declares to the run.
     /// </summary>
     /// <remarks>
-    /// The default carries a placeholder base URL, which the address the container publishes replaces, and host
-    /// keys set to a fixed unused value. Return <c>null</c> to declare no configuration.
+    /// The default carries a placeholder base URL, which the address the container publishes replaces. It declares
+    /// no keys: the container publishes <see cref="Code"/> and <see cref="AdminCode"/> when it starts. Return
+    /// <c>null</c> to declare no configuration.
     /// </remarks>
     /// <returns>The configuration, or <c>null</c> for none.</returns>
     protected virtual FunctionAppConfig? CreateDefaultConfig() => new()
     {
         BaseUrl = SynthesizedBaseUrl,
-        Code = SynthesizedHostKey,
-        AdminCode = SynthesizedHostKey,
     };
 
     /// <summary>
@@ -90,6 +104,8 @@ public abstract class DockerFunctionAppDefinition : DockerAzureDefinition
             Source,
             registrationBuilder =>
             {
+                registrationBuilder.WithKeys(FunctionAppKeys.Declared(Identifier, Code, AdminCode));
+
                 if (!string.Equals(Image, DockerAzureDefaults.FunctionAppImage, StringComparison.Ordinal))
                     registrationBuilder.WithImage(Image);
 

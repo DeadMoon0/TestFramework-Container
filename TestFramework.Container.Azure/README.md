@@ -212,6 +212,11 @@ A definition names its own resources - `BlobContainerName` and `TableName` on a
 storage definition, `DatabaseName` and `ContainerName` on a Cosmos one - so a shared stack needs no configuration
 entries for them. A configuration entry for the same identifier still wins: a default is for what nobody wrote down.
 
+A Function App container starts with known keys - `Code` (the function key) and `AdminCode` (the master key) on
+the definition, fixed per identifier unless overridden - and publishes them to the run under the same names. A function-level endpoint
+therefore answers the run's calls, and a key in a configuration entry cannot drift from the one the host holds:
+the published value takes precedence.
+
 ## Contracts And Explicit Reuse
 
 Contracts are the preferred mechanism when a consumer should bind to one compatible provider rather than to "whatever happened to be included".

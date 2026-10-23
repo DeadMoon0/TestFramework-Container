@@ -58,6 +58,7 @@
     - DockerCosmosDbDefinition<T>
     - DockerServiceBusDefinition
     - DockerFunctionAppDefinition with a declared ContainerSource Source (project sources publish on the host: .BuiltOnHost())
+    - DockerFunctionAppDefinition.Code/AdminCode: the container starts with these keys and publishes them to the run, so function-level endpoints work; never declare Code/AdminCode by hand for a container
     - DockerWebEnvironment.For<TDefinition>().Include<TDefinition>().IncludeStub<TStub>()
     - DockerWebEnvironment.UseSqlImage|UseSqlPassword|UseSqlMemoryLimit|UseStubImage(...)
     - DockerSqlDefinition with DockerSqlBuilder: .WithDatabase(...), .WithSchemaFromModels<T...>(), .WithSchemaScript(...), .WithResetScript(...), .WithResetMode(SqlResetMode.None|RunResetScript|RecreateDatabase)
