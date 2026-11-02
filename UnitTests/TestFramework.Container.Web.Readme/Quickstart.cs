@@ -40,7 +40,7 @@ internal static class QuickstartRun
         TimelineRun run = await timeline.SetupRun(config)
             .SetEnv(DockerWebEnvironment.For<SampleSqlDefinition>())
             .AddArtifact("order",
-                WebExt.Artifact.Sql.Row<Order>("main", Var.Const("1")),
+                WebExt.Artifact.Sql.Row<Order>("main", "1"),
                 new SqlRowArtifactData<Order>(new Order { Id = 1, Name = "sample", Quantity = 3 }))
             .RunAsync();
 

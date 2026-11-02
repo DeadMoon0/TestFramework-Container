@@ -54,7 +54,7 @@ internal static class StubRun
         #region snippet:stub-assertions
         Timeline timeline = Timeline.Create()
             .Trigger(WebExt.Api.Http("orders").Post("api/orders")
-                .WithJsonBody(Var.Const(new CreateOrder("charged-order", 3))).Call())
+                .WithJsonBody(new CreateOrder("charged-order", 3)).Call())
             .WaitForEvent(WebExt.Stub.Called("payments", HttpMethod.Post, "/api/charges")).Label("charged")
             .Trigger(WebExt.Stub.Calls("payments")).Label("calls")
             .Build();

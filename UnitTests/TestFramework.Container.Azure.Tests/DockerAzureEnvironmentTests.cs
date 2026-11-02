@@ -138,7 +138,7 @@ public class DockerAzureEnvironmentTests
         DockerAzureEnvironment busRun = (DockerAzureEnvironment)shared.CreateForRun();
 
         storageRun.ResolveComponents([], ((IHasEnvironmentRequirements)new IsLiveTriggers().Blob("storage")).GetEnvironmentRequirements(null!));
-        busRun.ResolveComponents([], ((IHasEnvironmentRequirements)new ServiceBusSendTrigger("bus", Var.Const(new ServiceBusMessage("payload")))).GetEnvironmentRequirements(null!));
+        busRun.ResolveComponents([], ((IHasEnvironmentRequirements)new ServiceBusSendTrigger("bus", new ServiceBusMessage("payload"))).GetEnvironmentRequirements(null!));
 
         Assert.Equal(["storage"], storageRun.UsedStorageAccountIdentifiers);
         Assert.Empty(storageRun.UsedServiceBusIdentifiers);
@@ -155,7 +155,7 @@ public class DockerAzureEnvironmentTests
     public void ResolveComponents_MapsServiceBusStepRequirementsWithoutArtifacts()
     {
         DockerAzureEnvironment environment = DockerAzureEnvironment.For<FluentServiceBusDefinition>();
-        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+        ServiceBusSendTrigger trigger = new("bus", new ServiceBusMessage("payload"));
 
         IReadOnlyCollection<EnvComponentIdentifier> result = environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!));
 
@@ -533,7 +533,7 @@ public class DockerAzureEnvironmentTests
     {
         // The default used to be a file this package never shipped, found missing only once SQL Server had started.
         DockerAzureEnvironment environment = DockerAzureEnvironment.For<TestDefaultServiceBusDefinition>();
-        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+        ServiceBusSendTrigger trigger = new("bus", new ServiceBusMessage("payload"));
 
         FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(
             () => environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!)));
@@ -654,7 +654,7 @@ public class DockerAzureEnvironmentTests
     {
         DockerAzureEnvironment environment = DockerAzureEnvironment.For<TestDefaultServiceBusDefinition>()
             .Include<TestInfrastructureDefinition>();
-        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+        ServiceBusSendTrigger trigger = new("bus", new ServiceBusMessage("payload"));
 
         IReadOnlyCollection<EnvComponentIdentifier> result = environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!));
 
@@ -690,7 +690,7 @@ public class DockerAzureEnvironmentTests
     public void ResolveComponents_RefusesAQueueTheFluentTopologyDoesNotDeclare_NamingTheDefinition()
     {
         DockerAzureEnvironment environment = DockerAzureEnvironment.For<MisnamedQueueServiceBusDefinition>();
-        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+        ServiceBusSendTrigger trigger = new("bus", new ServiceBusMessage("payload"));
 
         FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!)));
 
@@ -702,7 +702,7 @@ public class DockerAzureEnvironmentTests
     public void ResolveComponents_RefusesASubscriptionTheFluentTopologyDoesNotDeclare()
     {
         DockerAzureEnvironment environment = DockerAzureEnvironment.For<MisnamedSubscriptionServiceBusDefinition>();
-        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+        ServiceBusSendTrigger trigger = new("bus", new ServiceBusMessage("payload"));
 
         FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!)));
 
@@ -714,7 +714,7 @@ public class DockerAzureEnvironmentTests
     {
         DockerAzureEnvironment environment = DockerAzureEnvironment.For<FluentServiceBusDefinition>()
             .Include<SecondFluentServiceBusDefinition>();
-        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+        ServiceBusSendTrigger trigger = new("bus", new ServiceBusMessage("payload"));
 
         environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!));
 
@@ -765,7 +765,7 @@ public class DockerAzureEnvironmentTests
     public void ResolveComponents_MaterializesFluentServiceBusTopology()
     {
         DockerAzureEnvironment environment = DockerAzureEnvironment.For<FluentServiceBusDefinition>();
-        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+        ServiceBusSendTrigger trigger = new("bus", new ServiceBusMessage("payload"));
 
         IReadOnlyCollection<EnvComponentIdentifier> result = environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!));
 

@@ -230,7 +230,7 @@ public class DockerAzureEnvironmentSmokeTests
     public async Task Timeline_CanRunServiceBusStepsWithDockerAzureEnvironment_WhenSmokeEnabled()
     {
         TimelineRun run = await RunSmokeTimelineAsync(
-            [builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", Var.Const(new ServiceBusMessage("payload"))))]);
+            [builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", new ServiceBusMessage("payload")))]);
 
         Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
         Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.MsSqlComponentId));
@@ -242,9 +242,9 @@ public class DockerAzureEnvironmentSmokeTests
     {
         ServiceBusMessage message = new("payload") { ApplicationProperties = { ["channel"] = "a" } };
         Timeline timeline = Timeline.Create()
-            .Trigger(AzureExt.Trigger.ServiceBus.Send("filter-send", Var.Const(message)))
+            .Trigger(AzureExt.Trigger.ServiceBus.Send("filter-send", message))
             .WaitForEvent(AzureExt.Event.ServiceBus.MessageReceived("filter-a")).WithTimeout(TimeSpan.FromMinutes(1))
-            .WaitForNoEvent(AzureExt.Event.ServiceBus.MessageReceived("filter-b"), Var.Const(TimeSpan.FromSeconds(5)))
+            .WaitForNoEvent(AzureExt.Event.ServiceBus.MessageReceived("filter-b"), TimeSpan.FromSeconds(5))
             .Build();
 
         // On the shared environment, whose persistent requirements do not name these three: the emulator was started
@@ -259,10 +259,10 @@ public class DockerAzureEnvironmentSmokeTests
     public async Task AnIdentifierNamedOnlyInConfiguration_OnAnEmulatorAnEarlierRunStarted_IsRefusedBeforeAnyStep()
     {
         // Warm the shared emulators first, so this run reuses them rather than starting its own.
-        (await RunSmokeTimelineAsync([builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", Var.Const(new ServiceBusMessage("warm"))))])).EnsureRanToCompletion();
+        (await RunSmokeTimelineAsync([builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", new ServiceBusMessage("warm")))])).EnsureRanToCompletion();
 
         Timeline timeline = Timeline.Create()
-            .Trigger(AzureExt.Trigger.ServiceBus.Send("config-only", Var.Const(new ServiceBusMessage("payload"))))
+            .Trigger(AzureExt.Trigger.ServiceBus.Send("config-only", new ServiceBusMessage("payload")))
             .Build();
 
         TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv(builder => builder
@@ -283,7 +283,7 @@ public class DockerAzureEnvironmentSmokeTests
                 builder => builder.SetupArtifact("table").Trigger(AzureExt.Trigger.IsLive.Table("storage", AlivenessLevel.Resource)).WithTimeout(TimeSpan.FromMinutes(1)),
                 builder => builder.Trigger(AzureExt.Trigger.IsLive.CosmosDb("cosmos", AlivenessLevel.Authenticated)).WithTimeout(TimeSpan.FromMinutes(2)),
                 builder => builder.Trigger(AzureExt.Trigger.IsLive.SqlDatabase("sql")),
-                builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", Var.Const(new ServiceBusMessage("payload"))))
+                builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", new ServiceBusMessage("payload")))
             ],
             runBuilder => runBuilder
                 .AddArtifact("blob", new StorageAccountBlobArtifactReference("storage", Var.Const("smoke-blob.txt")), new StorageAccountBlobArtifactData([1, 2, 3], new Dictionary<string, string>()))

@@ -35,7 +35,7 @@ internal static class ApplicationRun
         #region snippet:api-run
         Timeline timeline = Timeline.Create()
             .Trigger(WebExt.Api.Http("orders").Post("api/orders")
-                .WithJsonBody(Var.Const(new CreateOrder("container-order", 7))).Call()).Label("create")
+                .WithJsonBody(new CreateOrder("container-order", 7)).Call()).Label("create")
             .FindArtifact("created", WebExt.ArtifactFinder.Sql.Where<Order>("sales", "Name = @name")
                 .WithParameter("name", "container-order"))
             .Build();

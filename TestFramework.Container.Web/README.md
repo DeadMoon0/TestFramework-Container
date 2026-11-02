@@ -50,7 +50,7 @@ Timeline timeline = Timeline.Create()
 TimelineRun run = await timeline.SetupRun(config)
     .SetEnv(DockerWebEnvironment.For<SampleSqlDefinition>())
     .AddArtifact("order",
-        WebExt.Artifact.Sql.Row<Order>("main", Var.Const("1")),
+        WebExt.Artifact.Sql.Row<Order>("main", "1"),
         new SqlRowArtifactData<Order>(new Order { Id = 1, Name = "sample", Quantity = 3 }))
     .RunAsync();
 
@@ -156,7 +156,7 @@ behind it:
 ```csharp
 Timeline timeline = Timeline.Create()
     .Trigger(WebExt.Api.Http("orders").Post("api/orders")
-        .WithJsonBody(Var.Const(new CreateOrder("container-order", 7))).Call()).Label("create")
+        .WithJsonBody(new CreateOrder("container-order", 7)).Call()).Label("create")
     .FindArtifact("created", WebExt.ArtifactFinder.Sql.Where<Order>("sales", "Name = @name")
         .WithParameter("name", "container-order"))
     .Build();
@@ -263,7 +263,7 @@ Then the timeline asserts on what the application sent **outwards**, which no re
 ```csharp
 Timeline timeline = Timeline.Create()
     .Trigger(WebExt.Api.Http("orders").Post("api/orders")
-        .WithJsonBody(Var.Const(new CreateOrder("charged-order", 3))).Call())
+        .WithJsonBody(new CreateOrder("charged-order", 3)).Call())
     .WaitForEvent(WebExt.Stub.Called("payments", HttpMethod.Post, "/api/charges")).Label("charged")
     .Trigger(WebExt.Stub.Calls("payments")).Label("calls")
     .Build();
