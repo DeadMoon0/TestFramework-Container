@@ -44,7 +44,13 @@ public sealed class DockerAzureSmokeState : IDockerAzureHostedFixtureState
             .Include<DockerAzureEnvironmentSmokeTests.SmokeFunctionTriggerBusDefinition>()
             .Include<DockerAzureEnvironmentSmokeTests.SmokeFunctionReplyBusDefinition>()
             .Include<DockerAzureEnvironmentSmokeTests.SmokeFunctionAppDefinition>()
-            .Include<DockerAzureEnvironmentSmokeTests.SmokeServiceBusFunctionAppDefinition>();
+            .Include<DockerAzureEnvironmentSmokeTests.SmokeServiceBusFunctionAppDefinition>()
+
+            // Declared on the environment but deliberately left out of the persistent requirements: an emulator an
+            // earlier run started has to serve them all the same.
+            .Include<DockerAzureEnvironmentSmokeTests.SmokeFilterSendBusDefinition>()
+            .Include<DockerAzureEnvironmentSmokeTests.SmokeFilterABusDefinition>()
+            .Include<DockerAzureEnvironmentSmokeTests.SmokeFilterBBusDefinition>();
     }
 
     public ConfigInstance CreatePersistentConfig()

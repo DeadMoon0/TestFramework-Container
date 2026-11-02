@@ -73,7 +73,7 @@ internal sealed class MsSqlEnvComponent : DockerAzureEnvComponent
             // master while the per-run reset recreated a database nothing connected to - and gave a Function App
             // in the same network no address it could reach. TestFramework.Container.Web's SQL component already
             // worked this way.
-            foreach (string identifier in dockerEnvironment.UsedSqlDatabaseIdentifiers)
+            foreach (string identifier in dockerEnvironment.ServedSqlDatabaseIdentifiers)
             {
                 string databaseName = context.Values.Require(
                     ValueRef.For(AzureResourceKinds.SqlDatabase, identifier, AzureResourceKinds.DatabaseNameValue),

@@ -61,7 +61,7 @@ internal sealed class AzuriteEnvComponent : DockerAzureEnvComponent
             // Published rather than written back into the Azure package's configuration store. That store holds
             // what a person declared, and a mapped port is not something a person can declare - it is chosen when
             // the container starts. Where a resource ended up belongs to the run.
-            foreach (string identifier in dockerEnvironment.UsedStorageAccountIdentifiers)
+            foreach (string identifier in dockerEnvironment.ServedStorageAccountIdentifiers)
             {
                 PublishOn(context).Produce(
                     AzureResourceKinds.StorageAccountKind,

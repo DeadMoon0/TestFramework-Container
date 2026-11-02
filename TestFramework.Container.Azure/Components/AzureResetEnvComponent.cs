@@ -17,6 +17,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using TestFramework.Azure;
 using TestFramework.Azure.Configuration;
 using TestFramework.Azure.Configuration.SpecificConfigs;
 using TestFramework.Azure.DB.CosmosDb;
@@ -24,6 +25,7 @@ using TestFramework.Core.Artifacts;
 using TestFramework.Azure.StorageAccount;
 using TestFramework.Azure.ServiceBus;
 using TestFramework.Core.Environment;
+using TestFramework.Core.Environment.Graph;
 using TestFramework.Core.Exceptions;
 using TestFramework.Core.Logging;
 using TestFramework.Core.Variables;
@@ -75,6 +77,9 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
     {
         DockerAzureEnvironment dockerEnvironment = GetDockerEnvironment(environment);
 
+        if (dockerEnvironment.HasReusedPersistentComponents)
+            EnsureReusedEmulatorsServeThisRun(dockerEnvironment, context);
+
         if (dockerEnvironment.GetResetMode() == AzureResetMode.None)
         {
             context.Logger.LogInformation($"Skipping the Azure reset because the environment is set to {nameof(AzureResetMode)}.{nameof(AzureResetMode.None)}.");
@@ -99,6 +104,47 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
 
         context.Logger.LogInformation($"Finished purging the declared Azure resources in {stopwatch.Elapsed:g}.");
         return null;
+    }
+
+    /// <summary>
+    /// Refuses a run whose resources include one that an emulator started by an earlier run never published an
+    /// address for.
+    /// </summary>
+    /// <remarks>
+    /// Emulators publish for every identifier a definition declares, so this only catches one the run names from
+    /// configuration alone. Without the check it reaches its first step with the address an author wrote down - for a
+    /// container, a placeholder - and fails there with a parse error or a hang that says nothing about why.
+    /// </remarks>
+    private static void EnsureReusedEmulatorsServeThisRun(DockerAzureEnvironment dockerEnvironment, RunContext context)
+    {
+        (string Kind, string Label, IReadOnlyCollection<string> Identifiers)[] kinds =
+        [
+            (AzureResourceKinds.StorageAccount, "Storage account", dockerEnvironment.UsedStorageAccountIdentifiers),
+            (AzureResourceKinds.CosmosDb, "Cosmos DB", dockerEnvironment.UsedCosmosDbIdentifiers),
+            (AzureResourceKinds.SqlDatabase, "SQL database", dockerEnvironment.UsedSqlDatabaseIdentifiers),
+            (AzureResourceKinds.ServiceBus, "Service Bus", dockerEnvironment.UsedServiceBusIdentifiers),
+        ];
+
+        foreach ((string kind, string label, IReadOnlyCollection<string> identifiers) in kinds)
+        {
+            foreach (string identifier in identifiers)
+            {
+                if (context.Values.TryResolve(ValueRef.For(kind, identifier, ValueNames.ConnectionString), ResourceVantage.Host, out ResolvedValue? resolved)
+                    && resolved!.Origin == ValueOrigin.Produced)
+                {
+                    continue;
+                }
+
+                throw new FrameworkConfigurationException($"{label} '{identifier}' is served by an emulator an earlier run started, which never published an address for it, so this run would reach it at the address its configuration declares.")
+                {
+                    RecoverySteps =
+                    [
+                        $"Declare '{identifier}' with a definition on the environment; every declared identifier is published when the emulator starts.",
+                        "Or add it to the persistent requirements of the fixture that starts the emulators.",
+                    ],
+                };
+            }
+        }
     }
 
     /// <summary>

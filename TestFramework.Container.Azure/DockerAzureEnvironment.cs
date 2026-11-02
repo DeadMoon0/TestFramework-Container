@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
+using TestFramework.Azure.Configuration.SpecificConfigs;
 using TestFramework.Azure;
 using TestFramework.Azure.DB.CosmosDb;
 using TestFramework.Azure.DB.SqlDatabase;
@@ -114,6 +116,34 @@ public sealed partial class DockerAzureEnvironment : EnvironmentProviderBase, IR
     /// <inheritdoc cref="UsedStorageAccountIdentifiers" />
     public IReadOnlyCollection<string> UsedFunctionAppIdentifiers => _usedFunctionAppIdentifiers;
     internal Dictionary<string, string> CosmosPartitionKeyPaths { get; } = [];
+
+    /// <summary>
+    /// The storage identifiers an emulator publishes an address for: every one a definition declares, and any other
+    /// this run uses.
+    /// </summary>
+    /// <remarks>
+    /// Not only the used ones. A persistent emulator publishes once, when the first run starts it, and every later
+    /// run is handed that recording; an emulator that published only for the first run's identifiers left a later
+    /// run's other identifiers on their placeholder addresses. What an environment declares is the same for every
+    /// run, so publishing for it is what makes the first run stop deciding for the rest.
+    /// </remarks>
+    internal IReadOnlyCollection<string> ServedStorageAccountIdentifiers => Served(typeof(StorageAccountConfig), _usedStorageAccountIdentifiers);
+
+    /// <inheritdoc cref="ServedStorageAccountIdentifiers" />
+    internal IReadOnlyCollection<string> ServedCosmosDbIdentifiers => Served(typeof(CosmosDbConfig), _usedCosmosDbIdentifiers);
+
+    /// <inheritdoc cref="ServedStorageAccountIdentifiers" />
+    internal IReadOnlyCollection<string> ServedSqlDatabaseIdentifiers => Served(typeof(SqlDatabaseConfig), _usedSqlDatabaseIdentifiers);
+
+    /// <inheritdoc cref="ServedStorageAccountIdentifiers" />
+    internal IReadOnlyCollection<string> ServedServiceBusIdentifiers => Served(typeof(ServiceBusConfig), _usedServiceBusIdentifiers);
+
+    private string[] Served(Type configType, IEnumerable<string> used)
+        => [.. _definitionState.DefaultConfigs()
+            .Where(declared => declared.ConfigType == configType)
+            .Select(declared => declared.Identifier)
+            .Union(used, StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
 
     /// <summary>
     /// Creates an environment with no definitions included. The container components are registered, and storage,

@@ -247,15 +247,30 @@ public class DockerAzureEnvironmentSmokeTests
             .WaitForNoEvent(AzureExt.Event.ServiceBus.MessageReceived("filter-b"), Var.Const(TimeSpan.FromSeconds(5)))
             .Build();
 
-        // An environment of its own: the shared one publishes Service Bus addresses only for the identifiers of the
-        // run that started its emulator.
-        DockerAzureEnvironment environment = DockerAzureEnvironment.For<SmokeFilterSendBusDefinition>()
-            .Include<SmokeFilterABusDefinition>()
-            .Include<SmokeFilterBBusDefinition>();
-
-        TimelineRun run = await timeline.SetupRun(ConfigInstance.Create().LoadDockerAzureConfig().Build()).SetEnv(environment).RunAsync();
+        // On the shared environment, whose persistent requirements do not name these three: the emulator was started
+        // for other identifiers, and still has to serve every one the environment declares.
+        TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync();
 
         run.EnsureRanToCompletion();
+    }
+
+    [Fact]
+    [Trait("Category", "DockerSmoke")]
+    public async Task AnIdentifierNamedOnlyInConfiguration_OnAnEmulatorAnEarlierRunStarted_IsRefusedBeforeAnyStep()
+    {
+        // Warm the shared emulators first, so this run reuses them rather than starting its own.
+        (await RunSmokeTimelineAsync([builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", Var.Const(new ServiceBusMessage("warm"))))])).EnsureRanToCompletion();
+
+        Timeline timeline = Timeline.Create()
+            .Trigger(AzureExt.Trigger.ServiceBus.Send("config-only", Var.Const(new ServiceBusMessage("payload"))))
+            .Build();
+
+        TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv(builder => builder
+            .OverrideConfig("ServiceBus:config-only:ConnectionString", "Endpoint=sb://localhost/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=local")
+            .OverrideConfig("ServiceBus:config-only:QueueName", "default-queue"))).RunAsync();
+
+        TimelineRunFailedException failure = Assert.Throws<TimelineRunFailedException>(() => run.EnsureRanToCompletion());
+        Assert.Contains("never published an address for it", failure.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
