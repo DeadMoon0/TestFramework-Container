@@ -1,3 +1,4 @@
+﻿using System;
 using TestFramework.Azure.Identifier;
 using TestFramework.Container.Sources;
 
@@ -12,6 +13,22 @@ public sealed class ProcessingReply : DockerServiceBusDefinition
     {
         builder.AddNamespace("sbemulatorns", ns => ns
             .AddTopic("processing-reply", topic => topic.AddSubscription("Default")));
+    }
+}
+#endregion
+
+#region snippet:topology-filters
+public sealed class ChannelOut : DockerServiceBusDefinition
+{
+    public override ServiceBusIdentifier Identifier => "channel-out";
+
+    protected override void ConfigureServiceBusTopology(DockerServiceBusTopologyBuilder builder)
+    {
+        builder.AddNamespace("sbemulatorns", ns => ns
+            .AddQueue("errors", queue => queue.MaxDeliveryCount(3).LockDuration(TimeSpan.FromMinutes(1)))
+            .AddTopic("channel-out", topic => topic
+                .AddSubscription("mail", sub => sub.SqlFilter("mail-only", "channel = 'mail'"))
+                .AddSubscription("tenant-a", sub => sub.CorrelationFilter("by-tenant", filter => filter.Property("tenant", "a")))));
     }
 }
 #endregion

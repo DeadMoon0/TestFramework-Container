@@ -1,4 +1,4 @@
-# TestFramework.Container.Azure
+﻿# TestFramework.Container.Azure
 
 `TestFramework.Container.Azure` lets a normal TestFramework Azure timeline run against Docker-backed emulator infrastructure.
 
@@ -286,6 +286,31 @@ public sealed class ProcessingReply : DockerServiceBusDefinition
 
 Use this when you want the sample to stay self-contained and the topology to live next to the identifier and config it belongs to. If the topology is invalid, the Service Bus component still fails during environment startup before the main timeline steps run.
 
+The fluent topology covers everything the emulator's config file can say: entity properties, SQL and correlation
+filters with optional actions, and the emulator's logging. A setting left unset is not written, so the emulator keeps
+its default:
+
+<!-- snippet: topology-filters -->
+```csharp
+public sealed class ChannelOut : DockerServiceBusDefinition
+{
+    public override ServiceBusIdentifier Identifier => "channel-out";
+
+    protected override void ConfigureServiceBusTopology(DockerServiceBusTopologyBuilder builder)
+    {
+        builder.AddNamespace("sbemulatorns", ns => ns
+            .AddQueue("errors", queue => queue.MaxDeliveryCount(3).LockDuration(TimeSpan.FromMinutes(1)))
+            .AddTopic("channel-out", topic => topic
+                .AddSubscription("mail", sub => sub.SqlFilter("mail-only", "channel = 'mail'"))
+                .AddSubscription("tenant-a", sub => sub.CorrelationFilter("by-tenant", filter => filter.Property("tenant", "a")))));
+    }
+}
+```
+
+Each definition may declare the entities it uses; the environment unites them. An entity two definitions declare has
+to be declared alike, and a queue, topic or subscription a definition or Function App binding names but no topology
+declares is refused while the run is planned.
+
 Function App bindings now select explicit endpoints from the Service Bus definition, for example:
 
 <!-- snippet: endpoint-selection -->
@@ -296,7 +321,7 @@ builder.UseServiceBusReply<SharedMessaging>(bus => bus.Reply);
 
 This keeps one definition aligned with one namespace while still binding multiple queue/topic endpoints cleanly.
 
-External JSON files are still supported through `TopologyConfigPath` or `ServiceBusTopologyConfigPath`, pointing at a file your test project copies to its output, but they are the fallback rather than the recommended style. There is no default: a run that uses Service Bus while no definition describes a topology is refused while it is planned, before any container starts.
+External JSON files are still supported through `TopologyConfigPath` or `ServiceBusTopologyConfigPath`, pointing at a file your test project copies to its output, but they are the escape hatch rather than the recommended style: a file is passed to the emulator as it is, cannot be combined with another source, and its entities are not checked against the definitions. There is no default: a run that uses Service Bus while no definition describes a topology is refused while it is planned, before any container starts.
 
 ## Troubleshooting Notes
 

@@ -73,10 +73,10 @@ public abstract class DockerAzureInfrastructureDefinition : DockerAzureDefinitio
         DockerServiceBusTopologyBuilder builder = new();
         ConfigureServiceBusTopology(builder);
         if (builder.HasNamespaces)
-            return ServiceBusTopologySource.FromTopology(builder.Build());
+            return ServiceBusTopologySource.FromTopology(builder.Build(), GetType().Name);
 
         if (!string.IsNullOrWhiteSpace(ServiceBusTopologyConfigPath))
-            return ServiceBusTopologySource.FromPath(ServiceBusTopologyConfigPath);
+            return ServiceBusTopologySource.FromPath(ServiceBusTopologyConfigPath, GetType().Name);
 
         return null;
     }

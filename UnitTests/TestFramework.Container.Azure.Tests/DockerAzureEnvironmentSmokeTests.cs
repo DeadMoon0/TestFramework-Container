@@ -1,4 +1,4 @@
-using Azure.Data.Tables;
+﻿using Azure.Data.Tables;
 using Azure.Messaging.ServiceBus;
 using Microsoft.Azure.Cosmos;
 using Microsoft.EntityFrameworkCore;
@@ -132,10 +132,50 @@ public class DockerAzureEnvironmentSmokeTests
         }
     }
 
+    /// <summary>
+    /// One topic, two subscriptions filtered on an application property - declared by three definitions alike, which
+    /// the environment unites with everything else in the namespace.
+    /// </summary>
+    private static void ConfigureFilteredTopology(DockerServiceBusTopologyBuilder builder)
+    {
+        builder.AddNamespace("sbemulatorns", ns => ns
+            .AddTopic("smoke-filtered", topic => topic
+                .AddSubscription("channel-a", subscription => subscription.MaxDeliveryCount(3).SqlFilter("only-a", "channel = 'a'"))
+                .AddSubscription("channel-b", subscription => subscription.MaxDeliveryCount(3).SqlFilter("only-b", "channel = 'b'"))));
+    }
+
+    internal sealed class SmokeFilterSendBusDefinition : DockerServiceBusDefinition
+    {
+        public override ServiceBusIdentifier Identifier => "filter-send";
+
+        protected override ServiceBusConfig? CreateDefaultConfig() => BuildConfig("", DockerServiceBusEndpoint.Topic("smoke-filtered"));
+
+        protected override void ConfigureServiceBusTopology(DockerServiceBusTopologyBuilder builder) => ConfigureFilteredTopology(builder);
+    }
+
+    internal sealed class SmokeFilterABusDefinition : DockerServiceBusDefinition
+    {
+        public override ServiceBusIdentifier Identifier => "filter-a";
+
+        protected override ServiceBusConfig? CreateDefaultConfig() => BuildConfig("", DockerServiceBusEndpoint.TopicSubscription("smoke-filtered", "channel-a"));
+
+        protected override void ConfigureServiceBusTopology(DockerServiceBusTopologyBuilder builder) => ConfigureFilteredTopology(builder);
+    }
+
+    internal sealed class SmokeFilterBBusDefinition : DockerServiceBusDefinition
+    {
+        public override ServiceBusIdentifier Identifier => "filter-b";
+
+        protected override ServiceBusConfig? CreateDefaultConfig() => BuildConfig("", DockerServiceBusEndpoint.TopicSubscription("smoke-filtered", "channel-b"));
+
+        protected override void ConfigureServiceBusTopology(DockerServiceBusTopologyBuilder builder) => ConfigureFilteredTopology(builder);
+    }
+
     private static void ConfigureDedicatedFunctionAppServiceBusTopology(DockerServiceBusTopologyBuilder builder)
     {
         builder.AddNamespace("sbemulatorns", ns => ns
             .AddQueue("default-queue")
+            .AddTopic("default-topic", topic => topic.AddSubscription("default-subscription"))
             .AddTopic("smoke-trigger-topic", topic => topic.AddSubscription("smoke-trigger-subscription"))
             .AddTopic("smoke-reply-topic", topic => topic.AddSubscription("smoke-reply-default")));
     }
@@ -194,6 +234,28 @@ public class DockerAzureEnvironmentSmokeTests
 
         Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
         Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.MsSqlComponentId));
+    }
+
+    [Fact]
+    [Trait("Category", "DockerSmoke")]
+    public async Task AMessage_ReachesOnlyTheSubscriptionWhoseSqlFilterMatchesIt()
+    {
+        ServiceBusMessage message = new("payload") { ApplicationProperties = { ["channel"] = "a" } };
+        Timeline timeline = Timeline.Create()
+            .Trigger(AzureExt.Trigger.ServiceBus.Send("filter-send", Var.Const(message)))
+            .WaitForEvent(AzureExt.Event.ServiceBus.MessageReceived("filter-a")).WithTimeout(TimeSpan.FromMinutes(1))
+            .WaitForNoEvent(AzureExt.Event.ServiceBus.MessageReceived("filter-b"), Var.Const(TimeSpan.FromSeconds(5)))
+            .Build();
+
+        // An environment of its own: the shared one publishes Service Bus addresses only for the identifiers of the
+        // run that started its emulator.
+        DockerAzureEnvironment environment = DockerAzureEnvironment.For<SmokeFilterSendBusDefinition>()
+            .Include<SmokeFilterABusDefinition>()
+            .Include<SmokeFilterBBusDefinition>();
+
+        TimelineRun run = await timeline.SetupRun(ConfigInstance.Create().LoadDockerAzureConfig().Build()).SetEnv(environment).RunAsync();
+
+        run.EnsureRanToCompletion();
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using Azure.Messaging.ServiceBus;
+﻿using Azure.Messaging.ServiceBus;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using System.Reflection;
@@ -683,7 +683,45 @@ public class DockerAzureEnvironmentTests
         FrameworkConfigurationException exception = Assert.Throws<FrameworkConfigurationException>(() => DockerAzureEnvironment.For<TestInfrastructureDefinition>()
             .Include<ConflictingTopologyServiceBusDefinition>());
 
-        Assert.Contains("Multiple Service Bus topology sources", exception.Message);
+        Assert.Contains("a topology config file cannot be combined", exception.Message);
+    }
+
+    [Fact]
+    public void ResolveComponents_RefusesAQueueTheFluentTopologyDoesNotDeclare_NamingTheDefinition()
+    {
+        DockerAzureEnvironment environment = DockerAzureEnvironment.For<MisnamedQueueServiceBusDefinition>();
+        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!)));
+
+        Assert.Contains(nameof(MisnamedQueueServiceBusDefinition), refusal.FriendlyMessage, StringComparison.Ordinal);
+        Assert.Contains("queue 'ordrs'", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ResolveComponents_RefusesASubscriptionTheFluentTopologyDoesNotDeclare()
+    {
+        DockerAzureEnvironment environment = DockerAzureEnvironment.For<MisnamedSubscriptionServiceBusDefinition>();
+        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!)));
+
+        Assert.Contains("subscription 'missing' of topic 'fluent-topic'", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ResolveComponents_UnitesTheFluentTopologiesOfTwoDefinitions()
+    {
+        DockerAzureEnvironment environment = DockerAzureEnvironment.For<FluentServiceBusDefinition>()
+            .Include<SecondFluentServiceBusDefinition>();
+        ServiceBusSendTrigger trigger = new("bus", Var.Const(new ServiceBusMessage("payload")));
+
+        environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!));
+
+        object source = typeof(DockerAzureEnvironment).GetMethod("GetServiceBusTopologySource", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(environment, [])!;
+        string json = ServiceBusTopologySerializer.Serialize(((ServiceBusTopologySource)source).Topology!);
+        Assert.Contains("fluent-topic", json, StringComparison.Ordinal);
+        Assert.Contains("second-queue", json, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -789,6 +827,34 @@ public class DockerAzureEnvironmentTests
             builder.AddNamespace("sbemulatorns", ns => ns
                 .AddTopic("fluent-topic", topic => topic.AddSubscription("fluent-subscription")));
         }
+    }
+
+    private sealed class MisnamedQueueServiceBusDefinition : DockerServiceBusDefinition
+    {
+        public override ServiceBusIdentifier Identifier => "bus";
+
+        protected override ServiceBusConfig? CreateDefaultConfig() => BuildConfig("", DockerServiceBusEndpoint.Queue("ordrs"));
+
+        protected override void ConfigureServiceBusTopology(DockerServiceBusTopologyBuilder builder)
+            => builder.AddNamespace("sbemulatorns", ns => ns.AddQueue("orders"));
+    }
+
+    private sealed class MisnamedSubscriptionServiceBusDefinition : DockerServiceBusDefinition
+    {
+        public override ServiceBusIdentifier Identifier => "bus";
+
+        protected override ServiceBusConfig? CreateDefaultConfig() => BuildConfig("", DockerServiceBusEndpoint.TopicSubscription("fluent-topic", "missing"));
+
+        protected override void ConfigureServiceBusTopology(DockerServiceBusTopologyBuilder builder)
+            => builder.AddNamespace("sbemulatorns", ns => ns.AddTopic("fluent-topic", topic => topic.AddSubscription("fluent-subscription")));
+    }
+
+    private sealed class SecondFluentServiceBusDefinition : DockerServiceBusDefinition
+    {
+        public override ServiceBusIdentifier Identifier => "second-bus";
+
+        protected override void ConfigureServiceBusTopology(DockerServiceBusTopologyBuilder builder)
+            => builder.AddNamespace("sbemulatorns", ns => ns.AddQueue("second-queue"));
     }
 
     private sealed class TestFunctionHost;

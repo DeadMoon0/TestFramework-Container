@@ -1,4 +1,4 @@
-<identity>
+﻿<identity>
     <package>TestFramework.Container</package>
     <role>addon-skill</role>
 </identity>
@@ -114,6 +114,8 @@
     - The containers publish their addresses while they start, as run resource values that outrank any declared entry.
     - ConnectionStringGuards enforce that the published values point to local Docker endpoints.
     - ServiceBus topology can be supplied fluently through ConfigureServiceBusTopology(...) or via a file path for compatibility.
+      The fluent builder covers entity properties, SqlFilter/CorrelationFilter rules with actions, and Logging(...);
+      fluent topologies of several definitions are united, and an endpoint no topology declares is refused at plan time.
     - ServiceBusConfigLocator resolves file-backed topology paths either as an absolute path or relative to AppContext.BaseDirectory.
     - Cosmos schema creation uses the model type to resolve the partition key path, so the user does not provide PartitionKeyPath manually.
 </config_model>

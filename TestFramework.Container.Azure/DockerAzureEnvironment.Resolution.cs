@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using TestFramework.Container.Azure.Contracts;
 using TestFramework.Azure;
 using TestFramework.Azure.DB.CosmosDb;
 using TestFramework.Azure.DB.SqlDatabase;
@@ -91,8 +92,14 @@ public sealed partial class DockerAzureEnvironment
     /// </remarks>
     private void EnsureServiceBusTopology()
     {
-        if (UsedServiceBusIdentifiers.Count == 0 || _definitionState.ServiceBusTopologySource is not null)
+        if (UsedServiceBusIdentifiers.Count == 0)
             return;
+
+        if (_definitionState.ServiceBusTopologySource is { } source)
+        {
+            EnsureEndpointsAreDeclared(source);
+            return;
+        }
 
         throw new FrameworkConfigurationException(
             $"The run uses Service Bus ({string.Join(", ", UsedServiceBusIdentifiers.Order(StringComparer.Ordinal).Select(identifier => $"'{identifier}'"))}), and no definition says which queues and topics the emulator should create.")
@@ -103,6 +110,45 @@ public sealed partial class DockerAzureEnvironment
                 "Or set TopologyConfigPath to an emulator config file your test project copies to its output.",
             ],
         };
+    }
+
+    /// <summary>
+    /// Refuses a queue, topic or subscription a definition names that the fluent topology does not declare.
+    /// </summary>
+    /// <remarks>
+    /// The emulator would start without it, and the first send or receive would fail with an entity-not-found from
+    /// inside a step. A config file is not read by the framework, so what it declares is the emulator's to check.
+    /// </remarks>
+    private void EnsureEndpointsAreDeclared(ServiceBusTopologySource source)
+    {
+        if (source.Topology is not { } topology)
+            return;
+
+        ServiceBusEmulatorNamespaceDefinition[] namespaces = [.. topology.UserConfig.Namespaces];
+        foreach ((string origin, ServiceBusEndpointKind kind, string entityName, string? subscriptionName) in _definitionState.ServiceBusEndpoints)
+        {
+            bool declared = kind switch
+            {
+                ServiceBusEndpointKind.Queue => namespaces.Any(ns => ns.Queues.Any(queue => queue.Name == entityName)),
+                ServiceBusEndpointKind.Topic => namespaces.Any(ns => ns.Topics.Any(topic => topic.Name == entityName)),
+                _ => namespaces.Any(ns => ns.Topics.Any(topic => topic.Name == entityName && topic.Subscriptions.Any(subscription => subscription.Name == subscriptionName))),
+            };
+
+            if (declared)
+                continue;
+
+            string what = kind switch
+            {
+                ServiceBusEndpointKind.Queue => $"queue '{entityName}'",
+                ServiceBusEndpointKind.Topic => $"topic '{entityName}'",
+                _ => $"subscription '{subscriptionName}' of topic '{entityName}'",
+            };
+
+            throw new FrameworkConfigurationException($"{origin} uses Service Bus {what}, which the topology ({source.Describe()}) does not declare.")
+            {
+                RecoverySteps = [$"Declare it in ConfigureServiceBusTopology, or correct the name {origin} uses."],
+            };
+        }
     }
 
     internal void LogPendingResolutionSummary(ScopedLogger logger)

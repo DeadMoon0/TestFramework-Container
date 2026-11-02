@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using TestFramework.Container.Azure.Contracts;
 using TestFramework.Azure.Configuration.SpecificConfigs;
 using TestFramework.Azure.Identifier;
 using TestFramework.Core.Environment;
@@ -16,6 +17,11 @@ internal sealed class DockerAzureDefinitionState
     private readonly Dictionary<FunctionAppIdentifier, FunctionAppDefinitionDescriptor> _functionAppDescriptors = [];
     public List<DockerFunctionAppRegistration> FunctionApps { get; } = [];
     public ServiceBusTopologySource? ServiceBusTopologySource { get; private set; }
+
+    /// <summary>
+    /// Every Service Bus entity a definition names, with the definition that names it.
+    /// </summary>
+    public List<(string Origin, ServiceBusEndpointKind Kind, string EntityName, string? SubscriptionName)> ServiceBusEndpoints { get; } = [];
     public string? AzuriteImage { get; private set; }
     public string? CosmosDbImage { get; private set; }
     public string? MsSqlImage { get; private set; }
@@ -66,6 +72,8 @@ internal sealed class DockerAzureDefinitionState
             case DockerServiceBusDefinition serviceBus:
                 if (serviceBus.GetTopologySource() is { } serviceBusTopologySource)
                     SetServiceBusTopologySource(serviceBusTopologySource);
+                if (serviceBus.TryCreateDefaultConfig(out ServiceBusConfig serviceBusConfig))
+                    AddServiceBusEndpoint(definitionType.Name, serviceBusConfig);
                 break;
             case DockerFunctionAppDefinition functionApp:
                 FunctionAppDefinitionDescriptor descriptor = functionApp.CreateDescriptor();
@@ -81,6 +89,11 @@ internal sealed class DockerAzureDefinitionState
                 AddFunctionAppDescriptor(functionApp.Identifier, descriptor);
                 foreach (ServiceBusTopologySource source in descriptor.ServiceBusTopologySources)
                     SetServiceBusTopologySource(source);
+                foreach (FunctionAppResourceBinding binding in descriptor.ResourceBindings)
+                {
+                    if (binding.ServiceBusEndpoint is { } endpoint)
+                        ServiceBusEndpoints.Add((definitionType.Name, endpoint.Kind, endpoint.EntityName, endpoint.SubscriptionName));
+                }
                 break;
             default:
                 throw new UnsupportedFrameworkValueException($"Unsupported Docker Azure definition type '{definition.GetType().FullName}'.");
@@ -250,6 +263,16 @@ internal sealed class DockerAzureDefinitionState
         FunctionApps.Add(descriptor.Registration);
     }
 
+    private void AddServiceBusEndpoint(string origin, ServiceBusConfig config)
+    {
+        if (!string.IsNullOrWhiteSpace(config.QueueName))
+            ServiceBusEndpoints.Add((origin, ServiceBusEndpointKind.Queue, config.QueueName, null));
+        else if (!string.IsNullOrWhiteSpace(config.TopicName) && !string.IsNullOrWhiteSpace(config.SubscriptionName))
+            ServiceBusEndpoints.Add((origin, ServiceBusEndpointKind.TopicSubscription, config.TopicName, config.SubscriptionName));
+        else if (!string.IsNullOrWhiteSpace(config.TopicName))
+            ServiceBusEndpoints.Add((origin, ServiceBusEndpointKind.Topic, config.TopicName, null));
+    }
+
     private void SetServiceBusTopologySource(ServiceBusTopologySource source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -260,8 +283,7 @@ internal sealed class DockerAzureDefinitionState
             return;
         }
 
-        if (!ServiceBusTopologySource.SemanticallyEquals(source))
-            throw new FrameworkConfigurationException($"Multiple Service Bus topology sources were configured: {ServiceBusTopologySource.Describe()} and {source.Describe()}.");
+        ServiceBusTopologySource = ServiceBusTopologySource.MergeWith(source);
     }
 
     private static string? ResolveOverride(string? current, string? value, string propertyName)
