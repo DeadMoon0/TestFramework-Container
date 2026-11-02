@@ -102,6 +102,10 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
         await RunPurgeAsync("Service Bus", () => PurgeServiceBusAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
         await RunPurgeAsync("SQL", () => PurgeSqlAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
 
+        // Not through RunPurgeAsync: a purge that fails leaves data behind, which a run can live with; structure that
+        // is not put back fails the run's first write, far from the reason.
+        await RecreateDeclaredStructureAsync(dockerEnvironment, context).ConfigureAwait(false);
+
         context.Logger.LogInformation($"Finished purging the declared Azure resources in {stopwatch.Elapsed:g}.");
         return null;
     }
@@ -190,7 +194,7 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
 
     private static async Task PurgeStorageAsync(DockerAzureEnvironment dockerEnvironment, RunContext context)
     {
-        IReadOnlyCollection<string> identifiers = dockerEnvironment.UsedStorageAccountIdentifiers;
+        IReadOnlyCollection<string> identifiers = ServedWhereUsed(dockerEnvironment.UsedStorageAccountIdentifiers, dockerEnvironment.ServedStorageAccountIdentifiers);
         if (identifiers.Count == 0)
             return;
 
@@ -249,7 +253,7 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
 
     private static async Task PurgeCosmosAsync(DockerAzureEnvironment dockerEnvironment, RunContext context)
     {
-        IReadOnlyCollection<string> identifiers = dockerEnvironment.UsedCosmosDbIdentifiers;
+        IReadOnlyCollection<string> identifiers = ServedWhereUsed(dockerEnvironment.UsedCosmosDbIdentifiers, dockerEnvironment.ServedCosmosDbIdentifiers);
         if (identifiers.Count == 0)
             return;
 
@@ -259,18 +263,17 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
         foreach (string identifier in identifiers.OrderBy(x => x, StringComparer.Ordinal))
         {
             CosmosDbConfig config = context.Configured<CosmosDbConfig>(identifier);
-            if (!dockerEnvironment.CosmosPartitionKeyPaths.TryGetValue(identifier, out string? partitionKeyPath))
+            if (dockerEnvironment.CosmosPartitionKeyPathFor(identifier) is null)
             {
-                logger.LogWarning($"Cosmos identifier '{identifier}' has no recorded partition key path, so its container was left as it is.");
+                logger.LogWarning($"Cosmos identifier '{identifier}' has no partition key path to create its container with, so the container was left as it is.");
                 continue;
             }
 
-            // Dropping the container and putting it back beats deleting items one at a time by a wide
-            // margin, and it puts the schema back through the path that created it in the first place.
+            // Dropped here and put back with the rest of the declared structure: dropping the container beats
+            // deleting items one at a time by a wide margin.
             try
             {
                 await DeleteCosmosContainerAsync(config, logger, cancellationToken).ConfigureAwait(false);
-                await CosmosSchema.EnsureExistsAsync(config, partitionKeyPath, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -291,7 +294,7 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
                 };
             }
 
-            logger.LogInformation($"Recreated the Cosmos container for '{identifier}': {config.DatabaseName}/{config.ContainerName}.");
+            logger.LogInformation($"Dropped the Cosmos container for '{identifier}': {config.DatabaseName}/{config.ContainerName}.");
         }
     }
 
@@ -394,7 +397,7 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
     /// </remarks>
     private static async Task PurgeSqlAsync(DockerAzureEnvironment dockerEnvironment, RunContext context)
     {
-        IReadOnlyCollection<string> identifiers = dockerEnvironment.UsedSqlDatabaseIdentifiers;
+        IReadOnlyCollection<string> identifiers = ServedWhereUsed(dockerEnvironment.UsedSqlDatabaseIdentifiers, dockerEnvironment.ServedSqlDatabaseIdentifiers);
         if (identifiers.Count == 0)
             return;
 
@@ -420,6 +423,49 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
         }
     }
 
+
+    /// <summary>
+    /// Puts back everything the definitions declare, after the purge took it all away.
+    /// </summary>
+    /// <remarks>
+    /// The reset's contract: delete everything, re-create what is declared. Undeclared leftovers cannot survive into
+    /// the next run, and a run never relies on the run before it having created what it uses.
+    /// </remarks>
+    private static async Task RecreateDeclaredStructureAsync(DockerAzureEnvironment dockerEnvironment, RunContext context)
+    {
+        ScopedLogger logger = context.Logger;
+        CancellationToken cancellationToken = context.Deadline.Token;
+
+        foreach (string identifier in ServedWhereUsed(dockerEnvironment.UsedStorageAccountIdentifiers, dockerEnvironment.ServedStorageAccountIdentifiers))
+        {
+            (IReadOnlyCollection<string> blobContainers, IReadOnlyCollection<string> tables) = dockerEnvironment.StorageStructureFor(context, identifier);
+            string connectionString = context.Configured<StorageAccountConfig>(identifier).ConnectionString;
+            await DeclaredStructureProvisioner.StorageAsync(identifier, connectionString, blobContainers, tables, logger, cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (string identifier in ServedWhereUsed(dockerEnvironment.UsedCosmosDbIdentifiers, dockerEnvironment.ServedCosmosDbIdentifiers))
+        {
+            if (dockerEnvironment.CosmosPartitionKeyPathFor(identifier) is { } partitionKeyPath)
+                await DeclaredStructureProvisioner.CosmosAsync(identifier, context.Configured<CosmosDbConfig>(identifier), partitionKeyPath, logger, cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (string identifier in ServedWhereUsed(dockerEnvironment.UsedSqlDatabaseIdentifiers, dockerEnvironment.ServedSqlDatabaseIdentifiers))
+        {
+            SqlDatabaseConfig config = context.Configured<SqlDatabaseConfig>(identifier);
+            if (!SqlDatabaseLifecycle.IsProtected(config.DatabaseName) && dockerEnvironment.SqlDefinitionFor(identifier) is { } definition)
+                await DeclaredStructureProvisioner.SqlSchemaAsync(identifier, definition, config.ConnectionString, logger, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Every identifier an emulator serves, when this run uses that emulator at all; otherwise none.
+    /// </summary>
+    /// <remarks>
+    /// The reset reaches only the emulators this run depends on. One the run does not use was not given to it, so
+    /// its addresses are not in this run either; the next run that uses it resets it.
+    /// </remarks>
+    private static IReadOnlyCollection<string> ServedWhereUsed(IReadOnlyCollection<string> used, IReadOnlyCollection<string> served)
+        => used.Count == 0 ? [] : served;
 
     private static IEnumerable<string> DistinctConnectionStrings(IEnumerable<string> identifiers, Func<string, string> select)
         => identifiers.Select(select).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal);

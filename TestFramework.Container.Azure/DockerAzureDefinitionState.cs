@@ -31,6 +31,11 @@ internal sealed class DockerAzureDefinitionState
     public string? MsSqlPassword { get; private set; }
     public IReadOnlyCollection<ComponentContractBinding> LastContractBindings { get; private set; } = [];
 
+    /// <summary>
+    /// Every definition the environment holds, those added as dependencies included.
+    /// </summary>
+    public IEnumerable<DockerAzureDefinition> Definitions => _definitionMetadata.Values.Select(metadata => metadata.Definition);
+
     public void AddDefinition(DockerAzureDefinition definition)
     {
         Type definitionType = definition.GetType();

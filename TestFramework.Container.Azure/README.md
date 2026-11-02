@@ -266,6 +266,50 @@ public sealed class ReplyConsumerFunctionApp : DockerFunctionAppDefinition
 
 Contract binding happens before runtime startup, so ambiguous or missing providers fail during resolution instead of later during container startup.
 
+## Declared Structure
+
+Structure belongs to the environment, content to artifacts. Every blob container, table, Cosmos container and SQL
+schema a definition declares is created when its emulator starts and again after every reset, before the first step
+and with no artifact involved:
+
+<!-- snippet: declared-structure -->
+```csharp
+public sealed class Storage : DockerStorageAccountDefinition
+{
+    public override StorageAccountIdentifier Identifier => "storage";
+
+    protected override string? BlobContainerName => "inbox";
+
+    protected override void ConfigureStorage(DockerStorageAccountBuilder storage)
+        => storage.BlobContainer("maps").BlobContainer("archive").Table("audit");
+}
+
+public sealed class Rules : DockerCosmosDbDefinition
+{
+    public override CosmosDbIdentifier Identifier => "rules";
+    protected override string? DatabaseName => "rules";
+    protected override string? ContainerName => "rules";
+    protected override string? PartitionKeyPath => "/tenantId";
+}
+
+public sealed class Orders : DockerSqlDatabaseDefinition<OrdersContext>
+{
+    public override SqlDatabaseIdentifier Identifier => "orders";
+    protected override string? DatabaseName => "orders";
+    protected override OrdersContext CreateContext(DbContextOptions<OrdersContext> options) => new(options);
+}
+```
+
+- A container or table named in configuration (`BlobContainerName`, `TableName`) is created as well.
+- A SQL definition with a context migrates the database (or creates it from the model when there are no migrations),
+  and SQL row artifacts for it use the same context; no `AddSqlArtifactContexts` is needed.
+- Artifacts never create structure. Writing into a container nobody declared fails at that write, saying so.
+- A Function App binds further declared containers and tables by app setting through
+  `FunctionAppStorageAccountBinding.BlobContainerSettings` / `TableSettings`; a name the storage definition does not
+  declare is refused when the Function App is defined.
+- The reset deletes everything and re-creates what is declared. Every emulator publishes its address for every
+  declared identifier, so a run is never limited to the identifiers of the run that started the emulator.
+
 ## Service Bus Topology
 
 The preferred pattern is to describe Service Bus emulator topology fluently on the definition that owns it:

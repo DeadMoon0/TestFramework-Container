@@ -113,6 +113,10 @@
     - Each identifier gets its names (blob container, database, container, entity) from a configuration entry - loaded with LoadDockerAzureConfig() - or from its definition (BlobContainerName, DatabaseName, ContainerName and the like).
     - The containers publish their addresses while they start, as run resource values that outrank any declared entry.
     - ConnectionStringGuards enforce that the published values point to local Docker endpoints.
+    - Structure is declared on definitions and created by the environment at start and after every reset:
+      ConfigureStorage(s => s.BlobContainer(..).Table(..)), DockerCosmosDbDefinition.PartitionKeyPath, and
+      DockerSqlDatabaseDefinition<TContext> (migrates, and serves SQL row artifacts with that context). Artifacts never
+      create containers, tables or schema; do not seed placeholder blobs or items to make structure exist.
     - ServiceBus topology can be supplied fluently through ConfigureServiceBusTopology(...) or via a file path for compatibility.
       The fluent builder covers entity properties, SqlFilter/CorrelationFilter rules with actions, and Logging(...);
       fluent topologies of several definitions are united, and an endpoint no topology declares is refused at plan time.

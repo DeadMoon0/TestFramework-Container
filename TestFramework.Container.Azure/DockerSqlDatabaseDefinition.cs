@@ -1,4 +1,5 @@
 ﻿using TestFramework.Azure.Configuration.SpecificConfigs;
+using Microsoft.EntityFrameworkCore;
 using TestFramework.Azure.Identifier;
 using TestFramework.Core.Exceptions;
 
@@ -23,6 +24,17 @@ public abstract class DockerSqlDatabaseDefinition : DockerAzureDefinition
     /// </summary>
     protected virtual string? DatabaseName => null;
 
+    /// <summary>
+    /// A context over this database, whose model the environment creates the schema from - or <see langword="null"/>
+    /// for a database whose schema someone else owns, such as the application under test.
+    /// </summary>
+    internal virtual DbContext? CreateSchemaContext(string connectionString) => null;
+
+    /// <summary>
+    /// Whether the environment creates this database's schema.
+    /// </summary>
+    internal virtual bool OwnsSchema => false;
+
     internal SqlDatabaseConfig BuildConfig(string connectionString) => new()
     {
         ConnectionString = connectionString,
@@ -39,5 +51,34 @@ public abstract class DockerSqlDatabaseDefinition : DockerAzureDefinition
 
         config = BuildConfig(DockerAzureDefaults.PlaceholderConnectionString);
         return true;
+    }
+}
+
+/// <summary>
+/// A SQL database whose schema the environment owns: it is created from <typeparamref name="TContext"/> when the SQL
+/// container starts and again after every reset, by its migrations or, when it has none, from its model.
+/// </summary>
+/// <remarks>
+/// The context is declared once, here. SQL row artifacts for <see cref="DockerSqlDatabaseDefinition.Identifier"/> are
+/// read and written through the same context, so a test needs no <c>AddSqlArtifactContexts</c> registration for it.
+/// </remarks>
+/// <typeparam name="TContext">The EF Core context the schema comes from.</typeparam>
+public abstract class DockerSqlDatabaseDefinition<TContext> : DockerSqlDatabaseDefinition
+    where TContext : DbContext
+{
+    /// <summary>
+    /// Creates the context from options that already point at this run's database.
+    /// </summary>
+    /// <param name="options">The options, connected to the database.</param>
+    /// <returns>The context.</returns>
+    protected abstract TContext CreateContext(DbContextOptions<TContext> options);
+
+    internal sealed override bool OwnsSchema => true;
+
+    internal sealed override DbContext CreateSchemaContext(string connectionString)
+    {
+        DbContextOptionsBuilder<TContext> builder = new();
+        builder.UseSqlServer(connectionString);
+        return CreateContext(builder.Options);
     }
 }

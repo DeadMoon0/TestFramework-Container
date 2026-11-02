@@ -11,6 +11,7 @@ using TestFramework.Azure.StorageAccount.Table;
 using TestFramework.Core.Environment;
 using TestFramework.Core.Environment.Graph;
 using TestFramework.Core.Exceptions;
+using TestFramework.Core.Steps;
 
 namespace TestFramework.Container.Azure;
 
@@ -127,23 +128,87 @@ public sealed partial class DockerAzureEnvironment : EnvironmentProviderBase, IR
     /// run's other identifiers on their placeholder addresses. What an environment declares is the same for every
     /// run, so publishing for it is what makes the first run stop deciding for the rest.
     /// </remarks>
-    internal IReadOnlyCollection<string> ServedStorageAccountIdentifiers => Served(typeof(StorageAccountConfig), _usedStorageAccountIdentifiers);
+    internal IReadOnlyCollection<string> ServedStorageAccountIdentifiers => Served<DockerStorageAccountDefinition>(definition => definition.Identifier, _usedStorageAccountIdentifiers);
 
     /// <inheritdoc cref="ServedStorageAccountIdentifiers" />
-    internal IReadOnlyCollection<string> ServedCosmosDbIdentifiers => Served(typeof(CosmosDbConfig), _usedCosmosDbIdentifiers);
+    /// <remarks>
+    /// A definition that names no database is served only when a run uses it: its names then come from configuration,
+    /// which a run that does not use it may not carry.
+    /// </remarks>
+    internal IReadOnlyCollection<string> ServedCosmosDbIdentifiers => Served<DockerCosmosDbDefinition>(definition => definition.TryCreateDefaultConfig(out _) ? definition.Identifier.Identifier : null, _usedCosmosDbIdentifiers);
+
+    /// <inheritdoc cref="ServedCosmosDbIdentifiers" />
+    internal IReadOnlyCollection<string> ServedSqlDatabaseIdentifiers => Served<DockerSqlDatabaseDefinition>(definition => definition.TryCreateDefaultConfig(out _) ? definition.Identifier.Identifier : null, _usedSqlDatabaseIdentifiers);
 
     /// <inheritdoc cref="ServedStorageAccountIdentifiers" />
-    internal IReadOnlyCollection<string> ServedSqlDatabaseIdentifiers => Served(typeof(SqlDatabaseConfig), _usedSqlDatabaseIdentifiers);
+    internal IReadOnlyCollection<string> ServedServiceBusIdentifiers => Served<DockerServiceBusDefinition>(definition => definition.Identifier, _usedServiceBusIdentifiers);
 
-    /// <inheritdoc cref="ServedStorageAccountIdentifiers" />
-    internal IReadOnlyCollection<string> ServedServiceBusIdentifiers => Served(typeof(ServiceBusConfig), _usedServiceBusIdentifiers);
-
-    private string[] Served(Type configType, IEnumerable<string> used)
-        => [.. _definitionState.DefaultConfigs()
-            .Where(declared => declared.ConfigType == configType)
-            .Select(declared => declared.Identifier)
+    private string[] Served<TDefinition>(Func<TDefinition, string?> identifierOf, IEnumerable<string> used)
+        where TDefinition : DockerAzureDefinition
+        => [.. _definitionState.Definitions
+            .OfType<TDefinition>()
+            .Select(identifierOf)
+            .OfType<string>()
             .Union(used, StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)];
+
+    /// <summary>
+    /// The blob containers and tables the definitions of a storage identifier declare, together.
+    /// </summary>
+    internal (IReadOnlyCollection<string> BlobContainers, IReadOnlyCollection<string> Tables) DeclaredStorageStructure(string identifier)
+    {
+        SortedSet<string> blobContainers = new(StringComparer.Ordinal);
+        SortedSet<string> tables = new(StringComparer.Ordinal);
+        foreach (DockerStorageAccountDefinition definition in _definitionState.Definitions.OfType<DockerStorageAccountDefinition>().Where(definition => definition.Identifier == identifier))
+        {
+            (IReadOnlyCollection<string> declaredContainers, IReadOnlyCollection<string> declaredTables) = definition.DeclaredStructure();
+            blobContainers.UnionWith(declaredContainers);
+            tables.UnionWith(declaredTables);
+        }
+
+        return (blobContainers, tables);
+    }
+
+    /// <summary>
+    /// What a storage identifier's account has to hold for this run: the structure its definitions declare, and the
+    /// blob container and table its configuration names, which every artifact that names none writes into.
+    /// </summary>
+    internal (IReadOnlyCollection<string> BlobContainers, IReadOnlyCollection<string> Tables) StorageStructureFor(RunContext context, string identifier)
+    {
+        (IReadOnlyCollection<string> declaredContainers, IReadOnlyCollection<string> declaredTables) = DeclaredStorageStructure(identifier);
+        SortedSet<string> blobContainers = new(declaredContainers, StringComparer.Ordinal);
+        SortedSet<string> tables = new(declaredTables, StringComparer.Ordinal);
+
+        if (Configured(context, identifier, AzureResourceKinds.BlobContainerNameValue) is { } configuredContainer)
+            blobContainers.Add(configuredContainer);
+        if (Configured(context, identifier, AzureResourceKinds.TableNameValue) is { } configuredTable)
+            tables.Add(configuredTable);
+
+        return (blobContainers, tables);
+
+        static string? Configured(RunContext context, string identifier, string valueName)
+            => context.Values.TryResolve(ValueRef.For(AzureResourceKinds.StorageAccount, identifier, valueName), ResourceVantage.Host, out ResolvedValue? resolved)
+                && !string.IsNullOrWhiteSpace(resolved!.Value)
+                ? resolved.Value
+                : null;
+    }
+
+    /// <summary>
+    /// The partition key path a Cosmos identifier's container is created with: its definition's, or the one an item
+    /// artifact's model declares, or <see langword="null"/> when neither says.
+    /// </summary>
+    internal string? CosmosPartitionKeyPathFor(string identifier)
+        => _definitionState.Definitions.OfType<DockerCosmosDbDefinition>()
+            .Where(definition => definition.Identifier == identifier)
+            .Select(definition => definition.ResolvePartitionKeyPath())
+            .FirstOrDefault(path => path is not null)
+            ?? (CosmosPartitionKeyPaths.TryGetValue(identifier, out string? recorded) ? recorded : null);
+
+    /// <summary>
+    /// The definition of a SQL identifier, when one declares it.
+    /// </summary>
+    internal DockerSqlDatabaseDefinition? SqlDefinitionFor(string identifier)
+        => _definitionState.Definitions.OfType<DockerSqlDatabaseDefinition>().FirstOrDefault(definition => definition.Identifier == identifier);
 
     /// <summary>
     /// Creates an environment with no definitions included. The container components are registered, and storage,

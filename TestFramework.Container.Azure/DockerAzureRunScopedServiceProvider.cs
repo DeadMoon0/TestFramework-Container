@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace TestFramework.Container.Azure;
 
@@ -22,5 +22,7 @@ namespace TestFramework.Container.Azure;
 internal sealed class DockerAzureRunScopedServiceProvider(DockerAzureEnvironment environment, IServiceProvider baseServiceProvider) : IServiceProvider
 {
     public object? GetService(Type serviceType)
-        => serviceType == typeof(DockerAzureEnvironment) ? environment : baseServiceProvider.GetService(serviceType);
+        => serviceType == typeof(DockerAzureEnvironment) ? environment
+            : serviceType == typeof(TestFramework.Azure.DB.SqlDatabase.ISqlDbContextResolver) ? new EnvironmentSqlDbContextResolver(environment, baseServiceProvider)
+            : baseServiceProvider.GetService(serviceType);
 }

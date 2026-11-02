@@ -1,3 +1,4 @@
+﻿using System.Collections.Generic;
 using TestFramework.Core.Environment;
 
 namespace TestFramework.Container.Azure;
@@ -26,6 +27,20 @@ public sealed record FunctionAppStorageAccountBinding
 
     /// <summary>The app setting carrying the table name, or <see langword="null"/> to inject none.</summary>
     public string? TableNameSettingName { get; init; } = "StorageTableName";
+
+    /// <summary>
+    /// More blob containers the app reads, by the app setting that names each: <c>["MapsContainerName"] = "maps"</c>.
+    /// </summary>
+    /// <remarks>
+    /// Each container has to be declared on the storage definition, so a misspelling is refused when the Function App
+    /// is defined rather than found when the app first reads from a container nobody created.
+    /// </remarks>
+    public IReadOnlyDictionary<string, string> BlobContainerSettings { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// More tables the app reads, by the app setting that names each. Each has to be declared on the storage definition.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> TableSettings { get; init; } = new Dictionary<string, string>();
 
     /// <summary>Whether the storage may be shared with other definitions.</summary>
     public DependencyOwnership Ownership { get; init; } = DependencyOwnership.Shared;

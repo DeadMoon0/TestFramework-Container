@@ -725,6 +725,43 @@ public class DockerAzureEnvironmentTests
     }
 
     [Fact]
+    public void AFunctionAppSetting_NamingAContainerTheStorageDefinitionDoesNotDeclare_IsRefused()
+    {
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => DockerAzureEnvironment.For<UndeclaredContainerFunctionAppDefinition>());
+
+        Assert.Contains("'mpas'", refusal.FriendlyMessage, StringComparison.Ordinal);
+        Assert.Contains("maps", refusal.AvailableOptions);
+    }
+
+    [Fact]
+    public void AFunctionAppSetting_NamingADeclaredContainer_ReachesTheApp()
+    {
+        DockerAzureEnvironment environment = DockerAzureEnvironment.For<DeclaredContainerFunctionAppDefinition>();
+
+        DockerFunctionAppRegistration registration = Assert.Single(environment.GetFunctionAppRegistrations());
+        Assert.Equal("maps", registration.AdditionalSettings["MapsContainerName"]);
+    }
+
+    [Fact]
+    public void AStorageDefinition_DeclaresItsDefaultContainerAndTable_AndWhatItConfigures()
+    {
+        (IReadOnlyCollection<string> containers, IReadOnlyCollection<string> tables) = new DeclaringStorageDefinition().DeclaredStructure();
+
+        Assert.Equal(["default-container", "maps"], containers);
+        Assert.Equal(["audit", "defaulttable"], tables);
+    }
+
+    [Fact]
+    public void ASqlDefinitionThatNamesNoDatabase_IsServedOnlyWhenARunUsesIt()
+    {
+        DockerAzureEnvironment environment = DockerAzureEnvironment.For<UnnamedSqlDefinition>().Include<NamedSqlDefinition>();
+
+        IReadOnlyCollection<string> served = (IReadOnlyCollection<string>)typeof(DockerAzureEnvironment).GetProperty("ServedSqlDatabaseIdentifiers", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(environment)!;
+
+        Assert.Equal(["named-sql"], served);
+    }
+
+    [Fact]
     public void ResolveComponents_MaterializesFluentServiceBusTopology()
     {
         DockerAzureEnvironment environment = DockerAzureEnvironment.For<FluentServiceBusDefinition>();
@@ -827,6 +864,56 @@ public class DockerAzureEnvironmentTests
             builder.AddNamespace("sbemulatorns", ns => ns
                 .AddTopic("fluent-topic", topic => topic.AddSubscription("fluent-subscription")));
         }
+    }
+
+    private sealed class DeclaringStorageDefinition : DockerStorageAccountDefinition
+    {
+        public override StorageAccountIdentifier Identifier => "declaring";
+
+        protected override string? BlobContainerName => "default-container";
+
+        protected override string? TableName => "defaulttable";
+
+        protected override void ConfigureStorage(DockerStorageAccountBuilder storage)
+            => storage.BlobContainer("maps").BlobContainer("maps").Table("audit");
+    }
+
+    private sealed class UndeclaredContainerFunctionAppDefinition : DockerFunctionAppDefinition
+    {
+        public override FunctionAppIdentifier Identifier => "func";
+
+        public override ContainerSource Source => ContainerSource.Directory(AppContext.BaseDirectory);
+
+        protected override void Configure(DockerFunctionAppBuilder builder)
+            => builder.UseStorageAccount<DeclaringStorageDefinition>(new FunctionAppStorageAccountBinding
+            {
+                BlobContainerSettings = new Dictionary<string, string> { ["MapsContainerName"] = "mpas" },
+            });
+    }
+
+    private sealed class DeclaredContainerFunctionAppDefinition : DockerFunctionAppDefinition
+    {
+        public override FunctionAppIdentifier Identifier => "func";
+
+        public override ContainerSource Source => ContainerSource.Directory(AppContext.BaseDirectory);
+
+        protected override void Configure(DockerFunctionAppBuilder builder)
+            => builder.UseStorageAccount<DeclaringStorageDefinition>(new FunctionAppStorageAccountBinding
+            {
+                BlobContainerSettings = new Dictionary<string, string> { ["MapsContainerName"] = "maps" },
+            });
+    }
+
+    private sealed class UnnamedSqlDefinition : DockerSqlDatabaseDefinition
+    {
+        public override SqlDatabaseIdentifier Identifier => "unnamed-sql";
+    }
+
+    private sealed class NamedSqlDefinition : DockerSqlDatabaseDefinition
+    {
+        public override SqlDatabaseIdentifier Identifier => "named-sql";
+
+        protected override string? DatabaseName => "named";
     }
 
     private sealed class MisnamedQueueServiceBusDefinition : DockerServiceBusDefinition

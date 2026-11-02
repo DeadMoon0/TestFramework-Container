@@ -6,7 +6,6 @@ using DotNet.Testcontainers.Networks;
 using Microsoft.Azure.Cosmos;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -85,14 +84,14 @@ internal sealed class CosmosDbEnvComponent : DockerAzureEnvComponent
                     ResourceVantage.Host,
                     connectionString);
 
-                if (!dockerEnvironment.CosmosPartitionKeyPaths.TryGetValue(identifier, out string? partitionKeyPath))
+                if (dockerEnvironment.CosmosPartitionKeyPathFor(identifier) is not { } partitionKeyPath)
                     continue;
 
                 // Read back from the run, which is where the address above has just gone. The declared entry
                 // names the database and the container; this one also carries the endpoint the emulator ended
                 // up on, so nothing has to staple the two together by hand.
                 CosmosDbConfig target = context.Configured<CosmosDbConfig>(identifier);
-                await DeploySchemaAsync(identifier, target, partitionKeyPath, context.Logger, context.Deadline.Token).ConfigureAwait(false);
+                await DeclaredStructureProvisioner.CosmosAsync(identifier, target, partitionKeyPath, context.Logger, context.Deadline.Token).ConfigureAwait(false);
             }
 
             return container;
@@ -132,15 +131,5 @@ internal sealed class CosmosDbEnvComponent : DockerAzureEnvComponent
         logger.LogInformation($"Cosmos gateway is ready after {attempts} attempt(s).");
     }
 
-    private static async Task DeploySchemaAsync(string identifier, CosmosDbConfig config, string partitionKeyPath, ScopedLogger logger, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // The config already carries the container's mapped connection string, so it is the single
-        // source of the endpoint the schema is deployed against.
-        Stopwatch stopwatch = Stopwatch.StartNew();
-        await CosmosSchema.EnsureExistsAsync(config, partitionKeyPath, cancellationToken).ConfigureAwait(false);
-        logger.LogInformation($"Deployed the Cosmos schema for '{identifier}': {config.DatabaseName}/{config.ContainerName} ({partitionKeyPath}) in {stopwatch.Elapsed:g}.");
-    }
 
 }

@@ -50,7 +50,12 @@ public sealed class DockerAzureSmokeState : IDockerAzureHostedFixtureState
             // earlier run started has to serve them all the same.
             .Include<DockerAzureEnvironmentSmokeTests.SmokeFilterSendBusDefinition>()
             .Include<DockerAzureEnvironmentSmokeTests.SmokeFilterABusDefinition>()
-            .Include<DockerAzureEnvironmentSmokeTests.SmokeFilterBBusDefinition>();
+            .Include<DockerAzureEnvironmentSmokeTests.SmokeFilterBBusDefinition>()
+
+            // Declared structure, also outside the persistent requirements: the environment creates it all the same.
+            .Include<DeclaredStructureSmokeTests.DeclaredStorageDefinition>()
+            .Include<DeclaredStructureSmokeTests.PartitionedCosmosDefinition>()
+            .Include<DeclaredStructureSmokeTests.SchemaSqlDefinition>();
     }
 
     public ConfigInstance CreatePersistentConfig()

@@ -1,5 +1,6 @@
 ﻿using System;
 using TestFramework.Azure.Configuration.SpecificConfigs;
+using TestFramework.Azure.DB.CosmosDb;
 using TestFramework.Azure.Identifier;
 using TestFramework.Core.Exceptions;
 
@@ -34,6 +35,21 @@ public abstract class DockerCosmosDbDefinition : DockerAzureDefinition
     /// The Cosmos container name declared in the configuration, or <c>null</c> to declare no configuration.
     /// </summary>
     protected virtual string? ContainerName => null;
+
+    /// <summary>
+    /// The partition key path the environment creates the container with, such as <c>/tenantId</c>. Defaults to the one
+    /// <see cref="ModelType"/> declares, and is needed when there is no model type.
+    /// </summary>
+    /// <remarks>
+    /// Provisioning only: a run against a deployed container reads the key from the container itself.
+    /// </remarks>
+    protected virtual string? PartitionKeyPath => null;
+
+    /// <summary>
+    /// The partition key path the container is created with, from <see cref="PartitionKeyPath"/> or the model type.
+    /// </summary>
+    internal string? ResolvePartitionKeyPath()
+        => PartitionKeyPath ?? (ModelType is null ? null : CosmosModelSchemaResolver.ResolvePartitionKeyPath(ModelType));
 
     internal CosmosDbConfig BuildConfig(string connectionString) => new()
     {

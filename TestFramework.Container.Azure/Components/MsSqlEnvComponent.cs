@@ -79,15 +79,20 @@ internal sealed class MsSqlEnvComponent : DockerAzureEnvComponent
                     ValueRef.For(AzureResourceKinds.SqlDatabase, identifier, AzureResourceKinds.DatabaseNameValue),
                     ResourceVantage.Host);
 
+                string hostConnectionString = ContainerEndpoints.HostSqlConnectionString(container, databaseName, MsSqlContainerOptions.UserName, password);
                 if (!SqlDatabaseLifecycle.IsProtected(databaseName))
+                {
                     await SqlDatabaseLifecycle.EnsureExistsAsync(serverConnectionString, databaseName, context.Deadline.Token).ConfigureAwait(false);
+                    if (dockerEnvironment.SqlDefinitionFor(identifier) is { } definition)
+                        await DeclaredStructureProvisioner.SqlSchemaAsync(identifier, definition, hostConnectionString, context.Logger, context.Deadline.Token).ConfigureAwait(false);
+                }
 
                 resources.Produce(
                     AzureResourceKinds.SqlDatabaseKind,
                     identifier,
                     ValueNames.ConnectionString,
                     ResourceVantage.Host,
-                    ContainerEndpoints.HostSqlConnectionString(container, databaseName, MsSqlContainerOptions.UserName, password));
+                    hostConnectionString);
                 resources.Produce(
                     AzureResourceKinds.SqlDatabaseKind,
                     identifier,

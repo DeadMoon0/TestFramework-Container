@@ -53,7 +53,29 @@ public sealed class DockerFunctionAppBuilder
                 (FunctionAppSetting.HostStorage, binding.HostStorageSettingName),
                 (FunctionAppSetting.BlobContainerName, binding.BlobContainerNameSettingName),
                 (FunctionAppSetting.TableName, binding.TableNameSettingName))));
+
+        (IReadOnlyCollection<string> blobContainers, IReadOnlyCollection<string> tables) = definition.DeclaredStructure();
+        BindDeclared(binding.BlobContainerSettings, blobContainers, "blob container", typeof(TStorage));
+        BindDeclared(binding.TableSettings, tables, "table", typeof(TStorage));
         return this;
+    }
+
+    /// <summary>
+    /// Names declared containers or tables in app settings, refusing one the storage definition does not declare.
+    /// </summary>
+    private void BindDeclared(IReadOnlyDictionary<string, string> settings, IReadOnlyCollection<string> declared, string kind, Type storageDefinition)
+    {
+        foreach ((string settingName, string name) in settings)
+        {
+            if (!declared.Contains(name))
+                throw new FrameworkConfigurationException($"Function App setting '{settingName}' names {kind} '{name}', which {storageDefinition.Name} does not declare, so nothing would create it.")
+                {
+                    RecoverySteps = [$"Declare it in {storageDefinition.Name}.ConfigureStorage(...), or correct the name."],
+                    AvailableOptions = [.. declared],
+                };
+
+            WithAppSetting(settingName, name);
+        }
     }
 
     /// <summary>

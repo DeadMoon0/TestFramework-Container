@@ -69,6 +69,9 @@ internal sealed class AzuriteEnvComponent : DockerAzureEnvComponent
                     ValueNames.ConnectionString,
                     ResourceVantage.Host,
                     connectionString);
+
+                (IReadOnlyCollection<string> blobContainers, IReadOnlyCollection<string> tables) = dockerEnvironment.StorageStructureFor(context, identifier);
+                await DeclaredStructureProvisioner.StorageAsync(identifier, connectionString, blobContainers, tables, context.Logger, context.Deadline.Token).ConfigureAwait(false);
             }
 
             return container;

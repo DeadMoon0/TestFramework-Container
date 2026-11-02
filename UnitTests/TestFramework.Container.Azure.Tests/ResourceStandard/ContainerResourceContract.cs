@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using TestFramework.Azure;
 
 namespace TestFramework.Container.Azure.Tests.ResourceStandard;
@@ -46,6 +46,7 @@ internal static class ContainerResourceContract
         ["Source"] = "the payload mounted into the container",
         ["ModelType"] = "the document type the Cosmos container's schema is read from",
         ["TopologyConfigPath"] = "the emulator topology file",
+        ["PartitionKeyPath"] = "provisioning only: the environment creates the Cosmos container with it, and a run against a deployed container reads it from the container",
     };
 }
 
