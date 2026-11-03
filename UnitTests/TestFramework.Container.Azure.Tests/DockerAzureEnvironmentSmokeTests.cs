@@ -173,8 +173,11 @@ public class DockerAzureEnvironmentSmokeTests
 
     private static void ConfigureDedicatedFunctionAppServiceBusTopology(DockerServiceBusTopologyBuilder builder)
     {
+        // run-override-queue is the queue a run-local configuration override switches 'bus' to; a name the topology
+        // does not declare is refused before the run starts.
         builder.AddNamespace("sbemulatorns", ns => ns
             .AddQueue("default-queue")
+            .AddQueue("run-override-queue")
             .AddTopic("default-topic", topic => topic.AddSubscription("default-subscription"))
             .AddTopic("smoke-trigger-topic", topic => topic.AddSubscription("smoke-trigger-subscription"))
             .AddTopic("smoke-reply-topic", topic => topic.AddSubscription("smoke-reply-default")));
@@ -184,56 +187,49 @@ public class DockerAzureEnvironmentSmokeTests
     [Trait("Category", "DockerSmoke")]
     public async Task Timeline_CanRunBlobIsLiveWithDockerAzureEnvironment_WhenSmokeEnabled()
     {
-        TimelineRun run = await RunSmokeTimelineAsync(
+        await RunSmokeTimelineAsync(
             [builder => builder.SetupArtifact("blob").WithRetry(5, CalcDelays.Fixed(TimeSpan.FromSeconds(2))).Trigger(AzureExt.Trigger.IsLive.Blob("storage", AlivenessLevel.Resource))],
-            runBuilder => runBuilder.AddArtifact("blob", new StorageAccountBlobArtifactReference("storage", Var.Const("smoke-blob.txt")), new StorageAccountBlobArtifactData([1, 2, 3], new Dictionary<string, string>())));
-
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId));
+            runBuilder => runBuilder.AddArtifact("blob", new StorageAccountBlobArtifactReference("storage", Var.Const("smoke-blob.txt")), new StorageAccountBlobArtifactData([1, 2, 3], new Dictionary<string, string>())), assertions: run => Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId)));
     }
 
     [Fact]
     [Trait("Category", "DockerSmoke")]
     public async Task Timeline_CanRunTableIsLiveWithDockerAzureEnvironment_WhenSmokeEnabled()
     {
-        TimelineRun run = await RunSmokeTimelineAsync(
+        await RunSmokeTimelineAsync(
             [builder => builder.SetupArtifact("table").Trigger(AzureExt.Trigger.IsLive.Table("storage", AlivenessLevel.Resource)).WithTimeout(TimeSpan.FromMinutes(1))],
             runBuilder => runBuilder.AddArtifact(
                 "table",
                     new StorageAccountTableEntityArtifactReference<SmokeTableEntity>("storage", Var.Const(SmokeTableName), Var.Const("pk"), Var.Const("rk")),
-                new StorageAccountTableEntityArtifactData<SmokeTableEntity>(new SmokeTableEntity())));
-
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId));
+                new StorageAccountTableEntityArtifactData<SmokeTableEntity>(new SmokeTableEntity())), assertions: run => Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId)));
     }
 
     [Fact]
     [Trait("Category", "DockerSmoke")]
     public async Task Timeline_CanRunCosmosIsLiveWithDockerAzureEnvironment_WhenSmokeEnabled()
     {
-        TimelineRun run = await RunSmokeTimelineAsync(
-            [builder => builder.Trigger(AzureExt.Trigger.IsLive.CosmosDb("cosmos", AlivenessLevel.Authenticated)).WithTimeout(TimeSpan.FromMinutes(2))]);
-
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.CosmosDbComponentId));
+        await RunSmokeTimelineAsync(
+            [builder => builder.Trigger(AzureExt.Trigger.IsLive.CosmosDb("cosmos", AlivenessLevel.Authenticated)).WithTimeout(TimeSpan.FromMinutes(2))], assertions: run => Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.CosmosDbComponentId)));
     }
 
     [Fact]
     [Trait("Category", "DockerSmoke")]
     public async Task Timeline_CanRunSqlIsLiveWithDockerAzureEnvironment_WhenSmokeEnabled()
     {
-        TimelineRun run = await RunSmokeTimelineAsync(
-            [builder => builder.Trigger(AzureExt.Trigger.IsLive.SqlDatabase("sql"))]);
-
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.MsSqlComponentId));
+        await RunSmokeTimelineAsync(
+            [builder => builder.Trigger(AzureExt.Trigger.IsLive.SqlDatabase("sql"))], assertions: run => Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.MsSqlComponentId)));
     }
 
     [Fact]
     [Trait("Category", "DockerSmoke")]
     public async Task Timeline_CanRunServiceBusStepsWithDockerAzureEnvironment_WhenSmokeEnabled()
     {
-        TimelineRun run = await RunSmokeTimelineAsync(
-            [builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", new ServiceBusMessage("payload")))]);
-
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.MsSqlComponentId));
+        await RunSmokeTimelineAsync(
+            [builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", new ServiceBusMessage("payload")))], assertions: run =>
+            {
+                Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
+                Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.MsSqlComponentId));
+            });
     }
 
     [Fact]
@@ -249,9 +245,7 @@ public class DockerAzureEnvironmentSmokeTests
 
         // On the shared environment, whose persistent requirements do not name these three: the emulator was started
         // for other identifiers, and still has to serve every one the environment declares.
-        TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync();
-
-        run.EnsureRanToCompletion();
+        await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync();
     }
 
     [Fact]
@@ -259,17 +253,15 @@ public class DockerAzureEnvironmentSmokeTests
     public async Task AnIdentifierNamedOnlyInConfiguration_OnAnEmulatorAnEarlierRunStarted_IsRefusedBeforeAnyStep()
     {
         // Warm the shared emulators first, so this run reuses them rather than starting its own.
-        (await RunSmokeTimelineAsync([builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", new ServiceBusMessage("warm")))])).EnsureRanToCompletion();
+        await RunSmokeTimelineAsync([builder => builder.Trigger(AzureExt.Trigger.ServiceBus.Send("bus", new ServiceBusMessage("warm")))]);
 
         Timeline timeline = Timeline.Create()
             .Trigger(AzureExt.Trigger.ServiceBus.Send("config-only", new ServiceBusMessage("payload")))
             .Build();
 
-        TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv(builder => builder
+        TimelineRunFailedException failure = await Assert.ThrowsAsync<TimelineRunFailedException>(() => timeline.SetupRun().SetEnv(_fixture.GetEnv(builder => builder
             .OverrideConfig("ServiceBus:config-only:ConnectionString", "Endpoint=sb://localhost/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=local")
-            .OverrideConfig("ServiceBus:config-only:QueueName", "default-queue"))).RunAsync();
-
-        TimelineRunFailedException failure = Assert.Throws<TimelineRunFailedException>(() => run.EnsureRanToCompletion());
+            .OverrideConfig("ServiceBus:config-only:QueueName", "default-queue"))).RunAsync());
         Assert.Contains("never published an address for it", failure.ToString(), StringComparison.Ordinal);
     }
 
@@ -277,7 +269,7 @@ public class DockerAzureEnvironmentSmokeTests
     [Trait("Category", "DockerSmoke")]
     public async Task Timeline_CanRunAllAzureStepsAcrossDockerAzureComponents_WhenSmokeEnabled()
     {
-        TimelineRun run = await RunSmokeTimelineAsync(
+        await RunSmokeTimelineAsync(
             [
                 builder => builder.SetupArtifact("blob").WithRetry(5, CalcDelays.Fixed(TimeSpan.FromSeconds(2))).Trigger(AzureExt.Trigger.IsLive.Blob("storage", AlivenessLevel.Resource)),
                 builder => builder.SetupArtifact("table").Trigger(AzureExt.Trigger.IsLive.Table("storage", AlivenessLevel.Resource)).WithTimeout(TimeSpan.FromMinutes(1)),
@@ -287,12 +279,13 @@ public class DockerAzureEnvironmentSmokeTests
             ],
             runBuilder => runBuilder
                 .AddArtifact("blob", new StorageAccountBlobArtifactReference("storage", Var.Const("smoke-blob.txt")), new StorageAccountBlobArtifactData([1, 2, 3], new Dictionary<string, string>()))
-                    .AddArtifact("table", new StorageAccountTableEntityArtifactReference<SmokeTableEntity>("storage", Var.Const(SmokeTableName), Var.Const("pk"), Var.Const("rk")), new StorageAccountTableEntityArtifactData<SmokeTableEntity>(new SmokeTableEntity())));
-
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId));
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.CosmosDbComponentId));
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.MsSqlComponentId));
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
+                    .AddArtifact("table", new StorageAccountTableEntityArtifactReference<SmokeTableEntity>("storage", Var.Const(SmokeTableName), Var.Const("pk"), Var.Const("rk")), new StorageAccountTableEntityArtifactData<SmokeTableEntity>(new SmokeTableEntity())), assertions: run =>
+                    {
+                        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId));
+                        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.CosmosDbComponentId));
+                        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.MsSqlComponentId));
+                        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
+                    });
     }
 
     [Fact]
@@ -305,10 +298,10 @@ public class DockerAzureEnvironmentSmokeTests
             .Label("function-live")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync();
-
-        run.EnsureRanToCompletion();
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.FunctionAppComponentId));
+        await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync(run =>
+        {
+            Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.FunctionAppComponentId));
+        });
     }
 
     [Fact]
@@ -322,30 +315,34 @@ public class DockerAzureEnvironmentSmokeTests
                 .WithTimeout(TimeSpan.FromMinutes(1))
             .Build();
 
-        TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync();
-
-        run.EnsureRanToCompletion();
-        run.Variable<HttpStatusCode>("status").Should().Be(HttpStatusCode.OK);
+        await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync(run =>
+        {
+            run.Variable<HttpStatusCode>("status").Should().Be(HttpStatusCode.OK);
+        });
     }
 
     [Fact]
     [Trait("Category", "DockerSmoke")]
     public async Task Timeline_ReusesPersistentInfrastructureAcrossMultipleRuns()
     {
-        TimelineRun firstRun = await RunSmokeTimelineAsync(
+        TimelineRun? firstRun = null;
+        await RunSmokeTimelineAsync(
             [builder => builder.SetupArtifact("blob").WithRetry(5, CalcDelays.Fixed(TimeSpan.FromSeconds(2))).Trigger(AzureExt.Trigger.IsLive.Blob("storage", AlivenessLevel.Resource))],
-            runBuilder => runBuilder.AddArtifact("blob", new StorageAccountBlobArtifactReference("storage", Var.Const("reuse-first.txt")), new StorageAccountBlobArtifactData([1, 2, 3], new Dictionary<string, string>())));
+            runBuilder => runBuilder.AddArtifact("blob", new StorageAccountBlobArtifactReference("storage", Var.Const("reuse-first.txt")), new StorageAccountBlobArtifactData([1, 2, 3], new Dictionary<string, string>())),
+            assertions: run => firstRun = run);
 
-        TimelineRun secondRun = await RunSmokeTimelineAsync(
+        await RunSmokeTimelineAsync(
             [builder => builder.SetupArtifact("blob").WithRetry(5, CalcDelays.Fixed(TimeSpan.FromSeconds(2))).Trigger(AzureExt.Trigger.IsLive.Blob("storage", AlivenessLevel.Resource))],
-            runBuilder => runBuilder.AddArtifact("blob", new StorageAccountBlobArtifactReference("storage", Var.Const("reuse-second.txt")), new StorageAccountBlobArtifactData([1, 2, 3], new Dictionary<string, string>())));
-
-        Assert.Same(
-            firstRun.EnvironmentContext.GetState<object>(DockerAzureEnvironment.NetworkComponentId),
-            secondRun.EnvironmentContext.GetState<object>(DockerAzureEnvironment.NetworkComponentId));
-        Assert.Same(
-            firstRun.EnvironmentContext.GetState<object>(DockerAzureEnvironment.AzuriteComponentId),
-            secondRun.EnvironmentContext.GetState<object>(DockerAzureEnvironment.AzuriteComponentId));
+            runBuilder => runBuilder.AddArtifact("blob", new StorageAccountBlobArtifactReference("storage", Var.Const("reuse-second.txt")), new StorageAccountBlobArtifactData([1, 2, 3], new Dictionary<string, string>())),
+            assertions: secondRun =>
+            {
+                Assert.Same(
+                    firstRun!.EnvironmentContext.GetState<object>(DockerAzureEnvironment.NetworkComponentId),
+                    secondRun.EnvironmentContext.GetState<object>(DockerAzureEnvironment.NetworkComponentId));
+                Assert.Same(
+                    firstRun.EnvironmentContext.GetState<object>(DockerAzureEnvironment.AzuriteComponentId),
+                    secondRun.EnvironmentContext.GetState<object>(DockerAzureEnvironment.AzuriteComponentId));
+            });
     }
 
     [Fact]
@@ -359,13 +356,12 @@ public class DockerAzureEnvironmentSmokeTests
         // One key, overriding one entry of the persistent slice's declaration. The rest of the entry - and every
         // address the running containers published over it - is inherited, which is what the old store
         // registration could not express: a store replaced the whole entry or nothing.
-        TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv(builder =>
-            builder.OverrideConfig("ServiceBus:bus:QueueName", "run-override-queue"))).RunAsync();
-
-        run.EnsureRanToCompletion();
-
-        Assert.Equal("run-override-queue", Assert.IsType<InspectServiceBusConfigResult>(run.Step("inspect-servicebus-config").LastResult.Result).QueueName);
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
+        await timeline.SetupRun().SetEnv(_fixture.GetEnv(builder =>
+            builder.OverrideConfig("ServiceBus:bus:QueueName", "run-override-queue"))).RunAsync(run =>
+            {
+                Assert.Equal("run-override-queue", Assert.IsType<InspectServiceBusConfigResult>(run.Step("inspect-servicebus-config").LastResult.Result).QueueName);
+                Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
+            });
     }
 
     [Fact]
@@ -380,22 +376,22 @@ public class DockerAzureEnvironmentSmokeTests
             .WaitForEvent(AzureExt.Event.ServiceBus.MessageReceived("func-reply-bus").WithCorrelationId(Var.Const(correlationId)).CompleteMessage(Var.Const(true))).WithTimeout(TimeSpan.FromMinutes(1)).Label("reply-received")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync();
-
-        run.EnsureRanToCompletion();
-
-        ServiceBusReceivedMessageContext result = Assert.IsType<ServiceBusReceivedMessageContext>(run.Step("reply-received").LastResult.Result);
-        Assert.Equal(correlationId, result.Message.CorrelationId);
-        Assert.Equal("servicebus-smoke-processed", result.Message.Subject);
-        Assert.Equal($"processed:{correlationId}", result.Message.Body.ToString());
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.FunctionAppComponentId));
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
+        await timeline.SetupRun().SetEnv(_fixture.GetEnv()).RunAsync(run =>
+        {
+            ServiceBusReceivedMessageContext result = Assert.IsType<ServiceBusReceivedMessageContext>(run.Step("reply-received").LastResult.Result);
+            Assert.Equal(correlationId, result.Message.CorrelationId);
+            Assert.Equal("servicebus-smoke-processed", result.Message.Subject);
+            Assert.Equal($"processed:{correlationId}", result.Message.Body.ToString());
+            Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.FunctionAppComponentId));
+            Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.ServiceBusComponentId));
+        });
     }
 
-    private async Task<TimelineRun> RunSmokeTimelineAsync(
+    private async Task RunSmokeTimelineAsync(
         IReadOnlyList<Func<ITimelineBuilder, ITimelineBuilder>> configureSteps,
         Func<ITimelineRunBuilder, ITimelineRunBuilder>? configureRunBuilder = null,
-        Action<IConfigInstanceBuilder>? configureConfig = null)
+        Action<IConfigInstanceBuilder>? configureConfig = null,
+        Action<TimelineRun>? assertions = null)
     {
         ITimelineBuilder builder = Timeline.Create();
         foreach (Func<ITimelineBuilder, ITimelineBuilder> configureStep in configureSteps)
@@ -406,11 +402,10 @@ public class DockerAzureEnvironmentSmokeTests
         if (configureRunBuilder is not null)
             runBuilder = configureRunBuilder(runBuilder);
 
-        TimelineRun run = await runBuilder.RunAsync();
-
-        run.EnsureRanToCompletion();
-
-        return run;
+        await runBuilder.RunAsync(run =>
+        {
+            assertions?.Invoke(run);
+        });
     }
 
     internal sealed class SmokeSqlDbContext(DbContextOptions<SmokeSqlDbContext> options) : DbContext(options);

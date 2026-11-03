@@ -77,8 +77,10 @@ internal static class DeclaredStructureProvisioner
                 }
                 else if (!await context.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    // The database existed - another context may share it, or the container created it empty. Its
-                    // own tables are created then; ones that are there already are left as they are.
+                    // The database existed - the container created it empty, or an earlier run already created these
+                    // tables. The create script is one transaction, so a table that exists rolls back all of it: that
+                    // is only "kept" because no other context creates tables here, which including the definitions
+                    // refuses (DockerSqlDatabaseDefinition.RefuseSharedSchemaOwnership).
                     try
                     {
                         await context.Database.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(cancellationToken).ConfigureAwait(false);

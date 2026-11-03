@@ -1,4 +1,7 @@
-﻿using TestFramework.Azure.Configuration.SpecificConfigs;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using TestFramework.Azure.Configuration.SpecificConfigs;
 using Microsoft.EntityFrameworkCore;
 using TestFramework.Azure.Identifier;
 using TestFramework.Core.Exceptions;
@@ -51,6 +54,35 @@ public abstract class DockerSqlDatabaseDefinition : DockerAzureDefinition
 
         config = BuildConfig(DockerAzureDefaults.PlaceholderConnectionString);
         return true;
+    }
+
+    /// <summary>
+    /// Refuses a database whose schema two definitions create.
+    /// </summary>
+    /// <remarks>
+    /// A context with no migrations creates its tables in one transaction. On a database another context already
+    /// created tables in, the first table that exists rolls all of it back, so every other table of the second context
+    /// was silently never created. Names are compared without regard to case, as SQL Server compares them.
+    /// </remarks>
+    /// <param name="owners">Each schema-owning definition with the database it is served by.</param>
+    /// <exception cref="FrameworkConfigurationException">Two definitions create the schema of one database.</exception>
+    internal static void RefuseSharedSchemaOwnership(IReadOnlyCollection<(DockerSqlDatabaseDefinition Definition, string DatabaseName)> owners)
+    {
+        foreach (IGrouping<string, (DockerSqlDatabaseDefinition Definition, string DatabaseName)> database in owners.GroupBy(owner => owner.DatabaseName, StringComparer.OrdinalIgnoreCase))
+        {
+            string[] definitions = [.. database.Select(owner => owner.Definition.GetType().Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+            if (definitions.Length < 2)
+                continue;
+
+            throw new FrameworkConfigurationException($"SQL database '{database.Key}' has its schema created by both {string.Join(" and ", definitions)}. The second would find the first one's tables and create none of its own.")
+            {
+                RecoverySteps =
+                [
+                    "Give each context a database of its own.",
+                    "Or create the schema with one context that maps every table, and declare the other identifier with a plain DockerSqlDatabaseDefinition.",
+                ],
+            };
+        }
     }
 }
 

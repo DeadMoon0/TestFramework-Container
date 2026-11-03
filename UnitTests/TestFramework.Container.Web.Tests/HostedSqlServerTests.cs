@@ -48,17 +48,23 @@ public class HostedSqlServerTests
 
         try
         {
-            TimelineRun first = await RunSql(fixture.GetEnv(), "INSERT INTO dbo.Marker (Id) VALUES (1); SELECT COUNT(*) FROM dbo.Marker;");
-            TimelineRun second = await RunSql(fixture.GetEnv(), "SELECT COUNT(*) FROM dbo.Marker;");
+            string? firstServer = null;
+            await RunSql(fixture.GetEnv(), "INSERT INTO dbo.Marker (Id) VALUES (1); SELECT COUNT(*) FROM dbo.Marker;", first =>
+            {
+                firstServer = ServerContainerId(first);
+            });
 
-            first.EnsureRanToCompletion();
-            second.EnsureRanToCompletion();
+            string? secondServer = null;
+            int rows = 0;
+            await RunSql(fixture.GetEnv(), "SELECT COUNT(*) FROM dbo.Marker;", second =>
+            {
+                secondServer = ServerContainerId(second);
+                rows = second.VariableStore.GetVariable<int>("rows");
+            });
 
-            Assert.Equal(
-                first.EnvironmentContext.GetState<SqlServerComponentState>(DockerWebEnvironment.SqlServerComponentId)!.Container.Id,
-                second.EnvironmentContext.GetState<SqlServerComponentState>(DockerWebEnvironment.SqlServerComponentId)!.Container.Id);
+            Assert.Equal(firstServer, secondServer);
 
-            return second.VariableStore.GetVariable<int>("rows");
+            return rows;
         }
         finally
         {
@@ -66,13 +72,16 @@ public class HostedSqlServerTests
         }
     }
 
-    private static Task<TimelineRun> RunSql(Core.Environment.IEnvironmentProvider environment, string sql)
+    private static Task RunSql(Core.Environment.IEnvironmentProvider environment, string sql, Action<TimelineRun> assertions)
         => Timeline.Create()
             .Trigger(new CountsRows(sql)).Label("rows")
             .Build()
             .SetupRun(ConfigInstance.Create().LoadWebConfig().Build())
             .SetEnv(environment)
-            .RunAsync();
+            .RunAsync(assertions);
+
+    private static string ServerContainerId(TimelineRun run)
+        => run.EnvironmentContext.GetState<SqlServerComponentState>(DockerWebEnvironment.SqlServerComponentId)!.Container.Id;
 
     private abstract class MarkerState : IDockerWebHostedFixtureState
     {

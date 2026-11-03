@@ -21,7 +21,7 @@ namespace TestFramework.Container.Azure;
 public sealed class DockerServiceBusTopologyBuilder
 {
     private readonly List<ServiceBusEmulatorNamespaceDefinition> _namespaces = [];
-    private ServiceBusEmulatorLogging _logging = ServiceBusEmulatorLogging.Console;
+    private ServiceBusEmulatorLogging? _logging;
 
     /// <summary>
     /// Adds an empty namespace.
@@ -41,14 +41,21 @@ public sealed class DockerServiceBusTopologyBuilder
     public DockerServiceBusTopologyBuilder AddNamespace(string name, Action<DockerServiceBusNamespaceBuilder>? configure)
     {
         DockerServiceBusNamespaceBuilder builder = new(name);
+        if (_namespaces.Exists(existing => TopologyNames.Same(existing.Name, name)))
+            throw TopologyNames.DeclaredTwice($"Namespace '{name}'", "this topology");
+
         configure?.Invoke(builder);
         _namespaces.Add(builder.Build());
         return this;
     }
 
     /// <summary>
-    /// Where the emulator writes its own log. Defaults to <see cref="ServiceBusEmulatorLogging.Console"/>.
+    /// Where the emulator writes its own log. Left unset, it logs to the console, the emulator's own default.
     /// </summary>
+    /// <remarks>
+    /// Unset by default rather than <see cref="ServiceBusEmulatorLogging.Console"/>: the topologies of several
+    /// definitions are united, and one that says nothing about logging must not disagree with one that does.
+    /// </remarks>
     /// <param name="logging">The emulator's log target.</param>
     /// <returns>This builder for chaining.</returns>
     public DockerServiceBusTopologyBuilder Logging(ServiceBusEmulatorLogging logging)
@@ -64,7 +71,9 @@ public sealed class DockerServiceBusTopologyBuilder
         if (_namespaces.Count == 0)
             throw new FrameworkConfigurationException("A Service Bus emulator topology must declare at least one namespace.");
 
-        return new ServiceBusEmulatorTopologyDefinition(new ServiceBusEmulatorUserConfigDefinition([.. _namespaces], new ServiceBusEmulatorLoggingDefinition(_logging.ToString())));
+        return new ServiceBusEmulatorTopologyDefinition(new ServiceBusEmulatorUserConfigDefinition(
+            [.. _namespaces],
+            _logging is { } logging ? new ServiceBusEmulatorLoggingDefinition(logging.ToString()) : null));
     }
 }
 
@@ -112,6 +121,7 @@ public sealed class DockerServiceBusNamespaceBuilder
     public DockerServiceBusNamespaceBuilder AddQueue(string name, Action<DockerServiceBusQueueBuilder>? configure)
     {
         DockerServiceBusQueueBuilder builder = new(TopologyNames.Require(name, "Queue"));
+        RefuseTaken(name);
         configure?.Invoke(builder);
         _queues.Add(builder.Build());
         return this;
@@ -135,9 +145,23 @@ public sealed class DockerServiceBusNamespaceBuilder
     public DockerServiceBusNamespaceBuilder AddTopic(string name, Action<DockerServiceBusTopicBuilder>? configure)
     {
         DockerServiceBusTopicBuilder builder = new(name);
+        RefuseTaken(name);
         configure?.Invoke(builder);
         _topics.Add(builder.Build());
         return this;
+    }
+
+    /// <summary>
+    /// Refuses a name a queue or topic of this namespace already has.
+    /// </summary>
+    /// <remarks>
+    /// Queues and topics share one set of names in a namespace, compared without regard to case. The emulator refuses
+    /// such a topology when it starts, which used to be the first anyone heard of it.
+    /// </remarks>
+    private void RefuseTaken(string name)
+    {
+        if (TopologyNames.EntityNamed(name, _queues, _topics) is { } taken)
+            throw TopologyNames.DeclaredTwice(taken, $"namespace '{_name}'");
     }
 
     internal ServiceBusEmulatorNamespaceDefinition Build()
@@ -255,6 +279,9 @@ public sealed class DockerServiceBusTopicBuilder
     public DockerServiceBusTopicBuilder AddSubscription(string name, Action<DockerServiceBusSubscriptionBuilder>? configure)
     {
         DockerServiceBusSubscriptionBuilder builder = new(TopologyNames.Require(name, "Subscription"));
+        if (_subscriptions.Exists(existing => TopologyNames.Same(existing.Name, name)))
+            throw TopologyNames.DeclaredTwice($"Subscription '{name}'", $"topic '{_name}'");
+
         configure?.Invoke(builder);
         _subscriptions.Add(builder.Build());
         return this;
@@ -475,6 +502,38 @@ internal static class TopologyNames
         return name;
     }
 
+    /// <summary>
+    /// Whether two entity names are one name to the emulator, which ignores case.
+    /// </summary>
+    internal static bool Same(string left, string right)
+        => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The queue or topic that already has <paramref name="name"/>, described for a refusal, or <c>null</c>.
+    /// </summary>
+    internal static string? EntityNamed(string name, IEnumerable<ServiceBusEmulatorQueueDefinition> queues, IEnumerable<ServiceBusEmulatorTopicDefinition> topics)
+    {
+        foreach (ServiceBusEmulatorQueueDefinition queue in queues)
+        {
+            if (Same(queue.Name, name))
+                return $"Queue '{queue.Name}'";
+        }
+
+        foreach (ServiceBusEmulatorTopicDefinition topic in topics)
+        {
+            if (Same(topic.Name, name))
+                return $"Topic '{topic.Name}'";
+        }
+
+        return null;
+    }
+
+    internal static FrameworkConfigurationException DeclaredTwice(string what, string where)
+        => new($"{what} is declared twice in {where}. The emulator refuses a topology that names an entity twice, comparing names without regard to case, and a queue and a topic share one set of names.")
+        {
+            RecoverySteps = ["Declare each namespace, queue, topic and subscription once, under a name nothing beside it has."],
+        };
+
     internal static int RequirePositive(int value)
         => value >= 1 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The delivery count has to be at least 1.");
 }
@@ -520,8 +579,10 @@ internal sealed class ServiceBusTopologySource
         if (IsPath && other.IsPath)
             return string.Equals(ConfigPath, other.ConfigPath, StringComparison.OrdinalIgnoreCase);
 
+        // Compared as declared, not as the emulator reads it: a topology that leaves logging unset and one that asks
+        // for the console write the same file, but only the second disagrees with a third that asks for a file.
         if (!IsPath && !other.IsPath)
-            return string.Equals(ServiceBusTopologySerializer.Serialize(Topology!), ServiceBusTopologySerializer.Serialize(other.Topology!), StringComparison.Ordinal);
+            return string.Equals(JsonConvert.SerializeObject(Topology), JsonConvert.SerializeObject(other.Topology), StringComparison.Ordinal);
 
         return false;
     }
@@ -572,13 +633,14 @@ internal static class ServiceBusTopologyMerge
     {
         string Conflict(string what) => $"{what} is declared differently by {leftOrigin} and by {rightOrigin}.";
 
-        if (left.UserConfig.Logging != right.UserConfig.Logging)
+        // Only two settings can disagree; a topology that says nothing about logging leaves it to the other.
+        if (left.UserConfig.Logging is { } leftLogging && right.UserConfig.Logging is { } rightLogging && leftLogging != rightLogging)
             throw Refusal(Conflict("The emulator's logging"));
 
         List<ServiceBusEmulatorNamespaceDefinition> namespaces = [.. left.UserConfig.Namespaces];
         foreach (ServiceBusEmulatorNamespaceDefinition incoming in right.UserConfig.Namespaces)
         {
-            int index = namespaces.FindIndex(existing => existing.Name == incoming.Name);
+            int index = namespaces.FindIndex(existing => TopologyNames.Same(existing.Name, incoming.Name));
             if (index < 0)
             {
                 namespaces.Add(incoming);
@@ -586,6 +648,10 @@ internal static class ServiceBusTopologyMerge
             }
 
             ServiceBusEmulatorNamespaceDefinition existing = namespaces[index];
+            if (!string.Equals(existing.Name, incoming.Name, StringComparison.Ordinal))
+                throw Refusal(Conflict($"Namespace '{incoming.Name}'"));
+
+            RefuseQueueTopicCollisions(existing, incoming, Conflict);
             namespaces[index] = existing with
             {
                 Queues = Unite(existing.Queues, incoming.Queues, queue => queue.Name, (a, _) => throw Refusal(Conflict($"Queue '{incoming.Name}/{a.Name}'"))),
@@ -593,12 +659,27 @@ internal static class ServiceBusTopologyMerge
             };
         }
 
-        return new ServiceBusEmulatorTopologyDefinition(left.UserConfig with { Namespaces = namespaces });
+        return new ServiceBusEmulatorTopologyDefinition(left.UserConfig with { Namespaces = namespaces, Logging = left.UserConfig.Logging ?? right.UserConfig.Logging });
+    }
+
+    /// <summary>
+    /// Refuses a name one side declares as a queue and the other as a topic: the two share one set of names.
+    /// </summary>
+    private static void RefuseQueueTopicCollisions(ServiceBusEmulatorNamespaceDefinition left, ServiceBusEmulatorNamespaceDefinition right, Func<string, string> conflict)
+    {
+        foreach ((IReadOnlyList<ServiceBusEmulatorQueueDefinition> queues, IReadOnlyList<ServiceBusEmulatorTopicDefinition> topics) in new[] { (left.Queues, right.Topics), (right.Queues, left.Topics) })
+        {
+            foreach (ServiceBusEmulatorQueueDefinition queue in queues)
+            {
+                if (TopologyNames.EntityNamed(queue.Name, [], topics) is not null)
+                    throw Refusal(conflict($"'{left.Name}/{queue.Name}', a queue to one and a topic to the other,"));
+            }
+        }
     }
 
     private static ServiceBusEmulatorTopicDefinition MergeTopic(string namespaceName, ServiceBusEmulatorTopicDefinition left, ServiceBusEmulatorTopicDefinition right, Func<string, string> conflict)
     {
-        if (!SameJson(left.Properties, right.Properties))
+        if (!string.Equals(left.Name, right.Name, StringComparison.Ordinal) || !SameJson(left.Properties, right.Properties))
             throw Refusal(conflict($"Topic '{namespaceName}/{left.Name}'"));
 
         return left with
@@ -616,7 +697,9 @@ internal static class ServiceBusTopologyMerge
         List<T> united = [.. left];
         foreach (T incoming in right)
         {
-            int index = united.FindIndex(existing => nameOf(existing) == nameOf(incoming));
+            // Names that differ only in case are one name to the emulator, and two spellings of it are not one
+            // declaration, so they land on the same entry and differ.
+            int index = united.FindIndex(existing => TopologyNames.Same(nameOf(existing), nameOf(incoming)));
             if (index < 0)
                 united.Add(incoming);
             else if (!SameJson(united[index], incoming))
@@ -688,10 +771,16 @@ internal static class ServiceBusTopologySerializer
     {
         ArgumentNullException.ThrowIfNull(topology);
 
+        // Written out even when no definition set it: the console is the emulator's own default, and the file then
+        // says what the emulator does instead of leaving a reader to know it.
+        ServiceBusEmulatorTopologyDefinition written = topology.UserConfig.Logging is null
+            ? topology with { UserConfig = topology.UserConfig with { Logging = new ServiceBusEmulatorLoggingDefinition(nameof(ServiceBusEmulatorLogging.Console)) } }
+            : topology;
+
         // Indented because the emulator's config is something a person reads when a run misbehaves, and
         // the property names are spelled out on the records rather than left to a naming policy: they are
         // the emulator's contract, not this package's preference.
-        return JsonConvert.SerializeObject(topology, Formatting.Indented);
+        return JsonConvert.SerializeObject(written, Formatting.Indented);
     }
 }
 
@@ -700,7 +789,7 @@ internal sealed record ServiceBusEmulatorTopologyDefinition(
 
 internal sealed record ServiceBusEmulatorUserConfigDefinition(
     [property: JsonProperty("Namespaces")] IReadOnlyList<ServiceBusEmulatorNamespaceDefinition> Namespaces,
-    [property: JsonProperty("Logging")] ServiceBusEmulatorLoggingDefinition Logging);
+    [property: JsonProperty("Logging")] ServiceBusEmulatorLoggingDefinition? Logging);
 
 internal sealed record ServiceBusEmulatorNamespaceDefinition(
     [property: JsonProperty("Name")] string Name,

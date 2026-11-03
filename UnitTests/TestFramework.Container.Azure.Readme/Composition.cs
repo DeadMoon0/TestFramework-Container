@@ -59,14 +59,13 @@ public sealed class DefaultFunctionApp : DockerFunctionAppDefinition
 
 internal static class CompositionRun
 {
-    public static async Task<TimelineRun> Run(Timeline timeline, ConfigInstance config)
+    public static async Task Run(Timeline timeline, ConfigInstance config)
     {
         #region snippet:composition
-        TimelineRun run = await timeline
+        await timeline
             .SetupRun(config)
             .SetEnv(DockerAzureEnvironment.For<DefaultFunctionApp>())
             .RunAsync();
         #endregion
-        return run;
     }
 }

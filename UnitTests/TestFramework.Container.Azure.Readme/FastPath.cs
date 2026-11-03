@@ -9,10 +9,10 @@ namespace TestFramework.Container.Azure.Readme.FastPath;
 
 internal static class FastPath
 {
-    public static async Task<TimelineRun> Run(Timeline timeline, ConfigInstance config)
+    public static async Task Run(Timeline timeline, ConfigInstance config)
     {
         #region snippet:fast-path
-        TimelineRun run = await timeline
+        await timeline
             .SetupRun(config)
             .SetEnv(DockerAzureEnvironment.ForFunctionAppWithStorageAndServiceBus<MainStorage, SharedMessaging>(
                 "Default",
@@ -21,6 +21,5 @@ internal static class FastPath
                 bus => bus.Reply))
             .RunAsync();
         #endregion
-        return run;
     }
 }

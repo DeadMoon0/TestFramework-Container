@@ -77,36 +77,42 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
     {
         DockerAzureEnvironment dockerEnvironment = GetDockerEnvironment(environment);
 
-        if (dockerEnvironment.HasReusedPersistentComponents)
-            EnsureReusedEmulatorsServeThisRun(dockerEnvironment, context);
-
-        if (dockerEnvironment.GetResetMode() == AzureResetMode.None)
-        {
-            context.Logger.LogInformation($"Skipping the Azure reset because the environment is set to {nameof(AzureResetMode)}.{nameof(AzureResetMode.None)}.");
-            return null;
-        }
-
-        // A run that started the emulators itself has nothing to purge: they came up empty seconds ago.
-        // Only a run handed containers a previous run already used pays for this.
+        // A run that started the emulators itself has nothing to purge: they came up empty seconds ago, and created
+        // the declared structure as they did. Only a run handed containers a previous run already used pays for this.
         if (!dockerEnvironment.HasReusedPersistentComponents)
         {
             context.Logger.LogInformation("Skipping the Azure reset because this run started its own emulators, so there is nothing a previous run could have left behind.");
             return null;
         }
 
+        EnsureReusedEmulatorsServeThisRun(dockerEnvironment, context);
+
+        // The emulators' own start-up checks did not run for this run, so the ones that read its configuration run here.
+        if (dockerEnvironment.UsedServiceBusIdentifiers.Count > 0)
+            dockerEnvironment.EnsureConfiguredEndpointsAreDeclared(context);
+
         Stopwatch stopwatch = Stopwatch.StartNew();
-        context.Logger.LogInformation("Purging the declared Azure resources so this run starts from an empty environment.");
+        if (dockerEnvironment.GetResetMode() == AzureResetMode.None)
+        {
+            context.Logger.LogInformation($"Skipping the Azure purge because the environment is set to {nameof(AzureResetMode)}.{nameof(AzureResetMode.None)}; the declared structure is still created.");
+        }
+        else
+        {
+            context.Logger.LogInformation("Purging the declared Azure resources so this run starts from an empty environment.");
 
-        await RunPurgeAsync("storage", () => PurgeStorageAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
-        await RunPurgeAsync("Cosmos", () => PurgeCosmosAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
-        await RunPurgeAsync("Service Bus", () => PurgeServiceBusAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
-        await RunPurgeAsync("SQL", () => PurgeSqlAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
+            await RunPurgeAsync("storage", () => PurgeStorageAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
+            await RunPurgeAsync("Cosmos", () => PurgeCosmosAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
+            await RunPurgeAsync("Service Bus", () => PurgeServiceBusAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
+            await RunPurgeAsync("SQL", () => PurgeSqlAsync(dockerEnvironment, context), context.Logger, context.Deadline.Token).ConfigureAwait(false);
+        }
 
-        // Not through RunPurgeAsync: a purge that fails leaves data behind, which a run can live with; structure that
-        // is not put back fails the run's first write, far from the reason.
+        // Whatever the reset mode: keeping a previous run's data is a choice about content, and an emulator an earlier
+        // run started never created what only this run's definitions declare. Every step is idempotent. Not through
+        // RunPurgeAsync: a purge that fails leaves data behind, which a run can live with; structure that is not put
+        // back fails the run's first write, far from the reason.
         await RecreateDeclaredStructureAsync(dockerEnvironment, context).ConfigureAwait(false);
 
-        context.Logger.LogInformation($"Finished purging the declared Azure resources in {stopwatch.Elapsed:g}.");
+        context.Logger.LogInformation($"Finished the Azure reset in {stopwatch.Elapsed:g}.");
         return null;
     }
 
@@ -425,7 +431,8 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
 
 
     /// <summary>
-    /// Puts back everything the definitions declare, after the purge took it all away.
+    /// Puts back everything the definitions declare, after the purge took it all away - or, with the purge off,
+    /// creates whatever of it is missing.
     /// </summary>
     /// <remarks>
     /// The reset's contract: delete everything, re-create what is declared. Undeclared leftovers cannot survive into
@@ -448,6 +455,9 @@ internal sealed class AzureResetEnvComponent(DockerAzureEnvironment owner) : Doc
             if (dockerEnvironment.CosmosPartitionKeyPathFor(identifier) is { } partitionKeyPath)
                 await DeclaredStructureProvisioner.CosmosAsync(identifier, context.Configured<CosmosDbConfig>(identifier), partitionKeyPath, logger, cancellationToken).ConfigureAwait(false);
         }
+
+        if (dockerEnvironment.UsedSqlDatabaseIdentifiers.Count > 0)
+            dockerEnvironment.RefuseSharedSchemaOwnership(context);
 
         foreach (string identifier in ServedWhereUsed(dockerEnvironment.UsedSqlDatabaseIdentifiers, dockerEnvironment.ServedSqlDatabaseIdentifiers))
         {

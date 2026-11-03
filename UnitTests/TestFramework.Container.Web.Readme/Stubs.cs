@@ -43,7 +43,7 @@ internal sealed class OrdersApiDefinition : DockerApiDefinition
 
 internal static class StubRun
 {
-    public static async Task<TimelineRun> Run(ConfigInstance config)
+    public static async Task Run(ConfigInstance config)
     {
         #region snippet:stub-wiring
         DockerWebEnvironment environment = DockerWebEnvironment.For<SalesSqlDefinition>()
@@ -59,12 +59,12 @@ internal static class StubRun
             .Trigger(WebExt.Stub.Calls("payments")).Label("calls")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(config).SetEnv(environment).RunAsync();
-
-        run.StubCall("charged").Select(call => call.Body).Should().Contain("\"amount\":30");
-        run.StubCalls("calls").Should().HaveCount(1);
-        run.StubUnmatchedCalls("calls").Should().HaveCount(0);   // nothing was called that was not declared
+        await timeline.SetupRun(config).SetEnv(environment).RunAsync(run =>
+        {
+            run.StubCall("charged").Select(call => call.Body).Should().Contain("\"amount\":30");
+            run.StubCalls("calls").Should().HaveCount(1);
+            run.StubUnmatchedCalls("calls").Should().HaveCount(0);   // nothing was called that was not declared
+        });
         #endregion
-        return run;
     }
 }

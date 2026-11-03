@@ -353,6 +353,9 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
                 else
                     logger?.LogWarning($"Identifier '{binding.ResourceIdentifier}' does not define a {setting}, so Function App setting '{settingName}' was not populated.");
             }
+
+            foreach ((string settingName, string value) in binding.DeclaredSettings)
+                settings[settingName] = value;
         }
 
         return settings;

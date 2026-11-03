@@ -13,6 +13,9 @@ using TestFramework.Core.Artifacts;
 using TestFramework.Core.Environment;
 using TestFramework.Core.Exceptions;
 using TestFramework.Core.Logging;
+using TestFramework.Core.Steps;
+using TestFramework.Config;
+using TestFramework.Azure.Configuration.SpecificConfigs;
 
 namespace TestFramework.Container.Azure;
 
@@ -120,12 +123,61 @@ public sealed partial class DockerAzureEnvironment
     /// inside a step. A config file is not read by the framework, so what it declares is the emulator's to check.
     /// </remarks>
     private void EnsureEndpointsAreDeclared(ServiceBusTopologySource source)
+        => EnsureEndpointsAreDeclared(source, _definitionState.ServiceBusEndpoints, origin => $"Declare it in ConfigureServiceBusTopology, or correct the name {origin} uses.");
+
+    /// <summary>
+    /// Refuses a queue, topic or subscription the run's configuration names for a Service Bus identifier it uses, when
+    /// the fluent topology does not declare it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The same refusal as the one made while the run is planned, for the names planning cannot see: an identifier
+    /// whose entity comes from configuration alone. An environment is planned without the run's configuration, so this
+    /// runs where the configuration is first at hand - before the emulator starts, and for an emulator an earlier run
+    /// started, before the first step. Without it a misspelt name passed and failed at the first send.
+    /// </para>
+    /// <para>
+    /// A config file is not read by the framework, so what it declares stays the emulator's to check.
+    /// </para>
+    /// </remarks>
+    /// <param name="context">The run, whose configuration names the entities.</param>
+    internal void EnsureConfiguredEndpointsAreDeclared(RunContext context)
+    {
+        if (_definitionState.ServiceBusTopologySource is not { } source)
+            return;
+
+        List<(string Origin, ServiceBusEndpointKind Kind, string EntityName, string? SubscriptionName)> configured = [];
+        foreach (string identifier in UsedServiceBusIdentifiers.Order(StringComparer.Ordinal))
+        {
+            if (ServiceBusEndpointOf(context.Configured<ServiceBusConfig>(identifier)) is { } endpoint)
+                configured.Add(($"The configuration of Service Bus identifier '{identifier}'", endpoint.Kind, endpoint.EntityName, endpoint.SubscriptionName));
+        }
+
+        EnsureEndpointsAreDeclared(source, configured, origin => $"Declare it in ConfigureServiceBusTopology, or correct the name in {origin}.");
+    }
+
+    /// <summary>
+    /// The entity a Service Bus configuration names, or <c>null</c> when it names none.
+    /// </summary>
+    internal static (ServiceBusEndpointKind Kind, string EntityName, string? SubscriptionName)? ServiceBusEndpointOf(ServiceBusConfig config)
+    {
+        if (!string.IsNullOrWhiteSpace(config.QueueName))
+            return (ServiceBusEndpointKind.Queue, config.QueueName, null);
+        if (!string.IsNullOrWhiteSpace(config.TopicName) && !string.IsNullOrWhiteSpace(config.SubscriptionName))
+            return (ServiceBusEndpointKind.TopicSubscription, config.TopicName, config.SubscriptionName);
+        if (!string.IsNullOrWhiteSpace(config.TopicName))
+            return (ServiceBusEndpointKind.Topic, config.TopicName, null);
+
+        return null;
+    }
+
+    private static void EnsureEndpointsAreDeclared(ServiceBusTopologySource source, IEnumerable<(string Origin, ServiceBusEndpointKind Kind, string EntityName, string? SubscriptionName)> endpoints, Func<string, string> recovery)
     {
         if (source.Topology is not { } topology)
             return;
 
         ServiceBusEmulatorNamespaceDefinition[] namespaces = [.. topology.UserConfig.Namespaces];
-        foreach ((string origin, ServiceBusEndpointKind kind, string entityName, string? subscriptionName) in _definitionState.ServiceBusEndpoints)
+        foreach ((string origin, ServiceBusEndpointKind kind, string entityName, string? subscriptionName) in endpoints)
         {
             bool declared = kind switch
             {
@@ -146,7 +198,7 @@ public sealed partial class DockerAzureEnvironment
 
             throw new FrameworkConfigurationException($"{origin} uses Service Bus {what}, which the topology ({source.Describe()}) does not declare.")
             {
-                RecoverySteps = [$"Declare it in ConfigureServiceBusTopology, or correct the name {origin} uses."],
+                RecoverySteps = [recovery(origin)],
             };
         }
     }

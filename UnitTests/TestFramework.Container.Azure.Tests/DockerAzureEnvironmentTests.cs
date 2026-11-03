@@ -738,8 +738,107 @@ public class DockerAzureEnvironmentTests
     {
         DockerAzureEnvironment environment = DockerAzureEnvironment.For<DeclaredContainerFunctionAppDefinition>();
 
-        DockerFunctionAppRegistration registration = Assert.Single(environment.GetFunctionAppRegistrations());
-        Assert.Equal("maps", registration.AdditionalSettings["MapsContainerName"]);
+        Dictionary<string, string> settings = BuildFunctionAppSettings(environment, "func", new Dictionary<string, string?>
+        {
+            ["StorageAccount:declaring:ConnectionString"] = AzuriteConnectionString,
+            ["StorageAccount:declaring:BlobContainerName"] = "default-container",
+            ["StorageAccount:declaring:TableName"] = "defaulttable",
+        });
+
+        Assert.Equal("maps", settings["MapsContainerName"]);
+    }
+
+    [Fact]
+    public void TwoStorageBindingsNamingDifferentContainersUnderOneAppSetting_AreRefused()
+    {
+        DockerFunctionAppBuilder builder = new DockerFunctionAppBuilder()
+            .UseStorageAccount<DeclaringStorageDefinition>(new FunctionAppStorageAccountBinding
+            {
+                BlobContainerSettings = new Dictionary<string, string> { ["ContainerName"] = "maps" },
+            });
+
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => builder
+            .UseStorageAccount<DeclaringStorageDefinition>(new FunctionAppStorageAccountBinding
+            {
+                BlobContainerSettings = new Dictionary<string, string> { ["ContainerName"] = "default-container" },
+            }));
+
+        Assert.Contains("'ContainerName'", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAppSettingABindingWrites_CannotAlsoBeSetByHand()
+    {
+        DockerFunctionAppBuilder builder = new DockerFunctionAppBuilder().UseStorageAccount<TestStorageDefinition>();
+
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => builder.WithAppSetting("azurewebjobsstorage", "UseDevelopmentStorage=true"));
+
+        Assert.Contains("'azurewebjobsstorage'", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAppSettingSetByHand_CannotAlsoBeWrittenByABinding()
+    {
+        DockerFunctionAppBuilder builder = new DockerFunctionAppBuilder().WithAppSetting("StorageAccountConnectionString", "UseDevelopmentStorage=true");
+
+        Assert.Throws<FrameworkConfigurationException>(() => builder.UseStorageAccount<TestStorageDefinition>());
+    }
+
+    [Fact]
+    public void TwoDefinitionsThatEachCreateTheSchemaOfOneDatabase_AreRefused_WhateverTheCaseOfItsName()
+    {
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() =>
+            DockerAzureEnvironment.For<OrdersSchemaDefinition>().Include<BillingSchemaDefinition>());
+
+        Assert.Contains(nameof(OrdersSchemaDefinition), refusal.FriendlyMessage, StringComparison.Ordinal);
+        Assert.Contains(nameof(BillingSchemaDefinition), refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACosmosDefinitionThatSaysNeitherPartitionKeyNorDocumentType_IsRefused()
+    {
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => DockerAzureEnvironment.For<KeylessCosmosDefinition>());
+
+        Assert.Contains("'keyless-cosmos'", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AServiceBusEntityNamedOnlyInConfiguration_ThatTheTopologyDoesNotDeclare_IsRefusedBeforeTheEmulatorStarts()
+    {
+        DockerAzureEnvironment environment = DockerAzureEnvironment.For<FluentServiceBusDefinition>();
+        ServiceBusSendTrigger trigger = new("bus", new ServiceBusMessage("payload"));
+        environment.ResolveComponents([], ((IHasEnvironmentRequirements)trigger).GetEnvironmentRequirements(null!));
+
+        using ServiceProvider services = ConfigInstance.Create()
+            .LoadAzureConfig()
+            .OverrideConfig(new Dictionary<string, string?>
+            {
+                ["ServiceBus:bus:ConnectionString"] = "Endpoint=sb://localhost/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=key=;",
+                ["ServiceBus:bus:QueueName"] = "fluent-topc",
+            })
+            .BuildServiceProvider();
+
+        FrameworkConfigurationException refusal = await Assert.ThrowsAsync<FrameworkConfigurationException>(() =>
+            environment.GetComponent(DockerAzureEnvironment.ServiceBusComponentId).CreateAsync(environment, RunContext.Detached(services)));
+
+        Assert.Contains("queue 'fluent-topc'", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    private const string AzuriteConnectionString = "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=key=;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;QueueEndpoint=http://127.0.0.1:10001/devstoreaccount1;TableEndpoint=http://127.0.0.1:10002/devstoreaccount1;";
+
+    // Declared as configuration, like the case above: the definitions' own declarations carry placeholder addresses,
+    // which a real run publishes over.
+    private static Dictionary<string, string> BuildFunctionAppSettings(DockerAzureEnvironment environment, string identifier, Dictionary<string, string?> configuration)
+    {
+        using ServiceProvider services = ConfigInstance.Create()
+            .LoadAzureConfig()
+            .OverrideConfig(configuration)
+            .BuildServiceProvider();
+
+        return (Dictionary<string, string>)typeof(DockerAzureEnvironment).Assembly
+            .GetType("TestFramework.Container.Azure.Components.FunctionAppEnvComponent")!
+            .GetMethod("BuildAppSettings", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, [environment, RunContext.Detached(services), environment.GetRequiredFunctionAppDescriptor(new FunctionAppIdentifier(identifier)), null])!;
     }
 
     [Fact]
@@ -902,6 +1001,35 @@ public class DockerAzureEnvironmentTests
             {
                 BlobContainerSettings = new Dictionary<string, string> { ["MapsContainerName"] = "maps" },
             });
+    }
+
+    private sealed class OrdersSchemaDefinition : DockerSqlDatabaseDefinition<SchemaContext>
+    {
+        public override SqlDatabaseIdentifier Identifier => "orders-sql";
+
+        protected override string? DatabaseName => "orders";
+
+        protected override SchemaContext CreateContext(Microsoft.EntityFrameworkCore.DbContextOptions<SchemaContext> options) => new(options);
+    }
+
+    private sealed class BillingSchemaDefinition : DockerSqlDatabaseDefinition<SchemaContext>
+    {
+        public override SqlDatabaseIdentifier Identifier => "billing-sql";
+
+        protected override string? DatabaseName => "Orders";
+
+        protected override SchemaContext CreateContext(Microsoft.EntityFrameworkCore.DbContextOptions<SchemaContext> options) => new(options);
+    }
+
+    private sealed class SchemaContext(Microsoft.EntityFrameworkCore.DbContextOptions<SchemaContext> options) : Microsoft.EntityFrameworkCore.DbContext(options);
+
+    private sealed class KeylessCosmosDefinition : DockerCosmosDbDefinition
+    {
+        public override CosmosDbIdentifier Identifier => "keyless-cosmos";
+
+        protected override string? DatabaseName => "keyless-db";
+
+        protected override string? ContainerName => "keyless-items";
     }
 
     private sealed class UnnamedSqlDefinition : DockerSqlDatabaseDefinition
@@ -1188,7 +1316,7 @@ public class DockerAzureEnvironmentTests
             return Task.CompletedTask;
         }
         public Task SignalAssertionAsync(string sessionId, DebugAssertionEntry entry) => Task.CompletedTask;
-        public Task SignalTimelineRunFinishedAsync(string sessionId) => Task.CompletedTask;
+        public Task SignalTimelineRunFinishedAsync(string sessionId, DebugRunJudgement judgement) => Task.CompletedTask;
         public Task SignalAndWaitBreakpointHitAsync(string sessionId, string stage, int stepId) => Task.CompletedTask;
     }
 }

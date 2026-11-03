@@ -24,7 +24,7 @@ namespace TestFramework.Container.Web;
 /// </remarks>
 /// <example>
 /// <code>
-/// TimelineRun run = await timeline.SetupRun(config)
+/// await timeline.SetupRun(config)
 ///     .SetEnv(DockerWebEnvironment.For&lt;SampleSqlDefinition&gt;())
 ///     .RunAsync();
 /// </code>

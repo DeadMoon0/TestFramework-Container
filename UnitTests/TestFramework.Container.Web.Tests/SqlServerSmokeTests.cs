@@ -64,18 +64,18 @@ public class SqlServerSmokeTests
                 .WithParameter("quantity", 3))
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(CreateConfig())
+        await timeline.SetupRun(CreateConfig())
             .SetEnv(DockerWebEnvironment.For<SmokeSqlDefinition>())
             .AddArtifact(
                 "order",
                 WebExt.Artifact.Sql.Row<SmokeOrder>("main", Var.Const("1")),
                 new SqlRowArtifactData<SmokeOrder>(new SmokeOrder { Id = 1, Name = "smoke", Quantity = 3, Total = 12.34m }))
-            .RunAsync();
-
-        run.EnsureRanToCompletion();
-        run.SqlProbe("live").Select(probe => probe.Success).Should().Be(true);
-        run.SqlScalar<int>("count").Should().Be(1);
-        run.SqlRow<SmokeOrder>("found").Select(order => order.Total).Should().Be(12.34m);
-        Assert.True(run.EnvironmentContext.Contains(DockerWebEnvironment.SqlServerComponentId));
+            .RunAsync(run =>
+            {
+                run.SqlProbe("live").Select(probe => probe.Success).Should().Be(true);
+                run.SqlScalar<int>("count").Should().Be(1);
+                run.SqlRow<SmokeOrder>("found").Select(order => order.Total).Should().Be(12.34m);
+                Assert.True(run.EnvironmentContext.Contains(DockerWebEnvironment.SqlServerComponentId));
+            });
     }
 }

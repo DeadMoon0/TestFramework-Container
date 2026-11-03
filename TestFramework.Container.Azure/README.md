@@ -63,7 +63,7 @@ When you do not need a reusable multi-component graph yet, start with the helper
 
 <!-- snippet: fast-path -->
 ```csharp
-TimelineRun run = await timeline
+await timeline
     .SetupRun(config)
     .SetEnv(DockerAzureEnvironment.ForFunctionAppWithStorageAndServiceBus<MainStorage, SharedMessaging>(
         "Default",
@@ -104,13 +104,13 @@ public class ContainerAzureSample
             .Trigger(AzureExt.Trigger.IsLive.Blob("orders", AlivenessLevel.Authenticated))
             .Build();
 
-        TimelineRun run = await timeline
+        await timeline
             .SetupRun(ConfigInstance.Create().LoadDockerAzureConfig().Build())
             .SetEnv(DockerAzureEnvironment.For<OrdersStorage>())
-            .RunAsync();
-
-        run.EnsureRanToCompletion();
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId));
+            .RunAsync(run =>
+            {
+                Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId));
+            });
     }
 }
 ```
@@ -183,7 +183,7 @@ public sealed class DefaultFunctionApp : DockerFunctionAppDefinition
     }
 }
 
-TimelineRun run = await timeline
+await timeline
     .SetupRun(config)
     .SetEnv(DockerAzureEnvironment.For<DefaultFunctionApp>())
     .RunAsync();
@@ -301,14 +301,20 @@ public sealed class Orders : DockerSqlDatabaseDefinition<OrdersContext>
 ```
 
 - A container or table named in configuration (`BlobContainerName`, `TableName`) is created as well.
+- A Cosmos definition needs its partition key: from its document type (`DockerCosmosDbDefinition<TDocument>`) or
+  from `PartitionKeyPath`. A definition with neither is refused when it is included.
 - A SQL definition with a context migrates the database (or creates it from the model when there are no migrations),
-  and SQL row artifacts for it use the same context; no `AddSqlArtifactContexts` is needed.
+  and SQL row artifacts for it use the same context; no `AddSqlArtifactContexts` is needed. One database has one
+  such definition: two contexts creating the schema of one database are refused, names compared without regard to
+  case.
 - Artifacts never create structure. Writing into a container nobody declared fails at that write, saying so.
 - A Function App binds further declared containers and tables by app setting through
   `FunctionAppStorageAccountBinding.BlobContainerSettings` / `TableSettings`; a name the storage definition does not
-  declare is refused when the Function App is defined.
-- The reset deletes everything and re-creates what is declared. Every emulator publishes its address for every
-  declared identifier, so a run is never limited to the identifiers of the run that started the emulator.
+  declare is refused when the Function App is defined. Every app setting has one writer: two bindings writing
+  different values into one setting are refused, and so is `WithAppSetting` on a setting a binding writes.
+- The reset deletes everything and re-creates what is declared. With `AzureResetMode.None` nothing is deleted, and
+  the declared structure is still created on every run. Every emulator publishes its address for every declared
+  identifier, so a run is never limited to the identifiers of the run that started the emulator.
 
 ## Service Bus Topology
 
@@ -353,7 +359,14 @@ public sealed class ChannelOut : DockerServiceBusDefinition
 
 Each definition may declare the entities it uses; the environment unites them. An entity two definitions declare has
 to be declared alike, and a queue, topic or subscription a definition or Function App binding names but no topology
-declares is refused while the run is planned.
+declares is refused while the run is planned. A name that only the run's configuration gives is checked as soon as
+the configuration is at hand: before the emulator starts, or before the first step on an emulator an earlier run
+started.
+
+Names follow the emulator's rules, which are checked as the topology is declared: a namespace, queue, topic or
+subscription is declared once, a queue and a topic of one namespace never share a name, and names that differ only
+in case are the same name. Logging is left to the emulator (the console) unless a definition calls `Logging(...)`;
+two definitions asking for different logging are refused.
 
 Function App bindings now select explicit endpoints from the Service Bus definition, for example:
 
@@ -427,7 +440,7 @@ Practical rule of thumb:
 3. Build the timeline the same way you would for a normal Azure test.
 4. Add the root definition through `DockerAzureEnvironment.For<TRootDefinition>()` and chain `.Include<TDefinition>()` only when you need extra available definitions such as infrastructure overrides.
 5. Let artifacts, environment requirements, dependency traversal, and contract bindings decide which concrete resources activate for the run.
-6. Assert on `TimelineRun`, artifacts, and `EnvironmentContext`.
+6. Assert on `TimelineRun`, artifacts, and `EnvironmentContext` inside the `RunAsync(run => ...)` callback.
 
 ## Scaling Up A Test Suite
 
@@ -484,12 +497,10 @@ public sealed class HostedSuite(DockerAzureHostedFixture fixture)
             .Trigger(AzureExt.Trigger.IsLive.Blob("MainStorage", AlivenessLevel.Authenticated))
             .Build();
 
-        TimelineRun run = await timeline
+        await timeline
             .SetupRun()
             .SetEnv(fixture.GetEnv())
             .RunAsync();
-
-        run.EnsureRanToCompletion();
     }
 }
 ```
@@ -535,7 +546,7 @@ The environment therefore purges the resources it declared before each run touch
 
 | Resource | What the purge does |
 | --- | --- |
-| Storage | Deletes every blob container and table on the account, and clears every storage queue. Containers and tables are recreated on demand by the artifact helpers. |
+| Storage | Deletes every blob container and table on the account, and clears every storage queue. The declared containers and tables are created again. |
 | Cosmos | Deletes the declared container and creates it again with the recorded partition key. Far cheaper than deleting items one by one. |
 | Service Bus | Drains the declared queue or topic subscription, dead-letter sub-queue included, with a receive-and-delete receiver. The topology itself is untouched: the emulator reads it from the config file it started with. |
 | SQL | Drops and recreates only the databases named by declared `SqlDatabaseConfig`s. System databases and the Service Bus emulator's own database are never touched — dropping that one ends the emulator mid-suite. |
@@ -558,6 +569,9 @@ public DockerAzureEnvironment CreateEnvironment()
         .For<DefaultFunctionApp>()
         .UseResetMode(AzureResetMode.None);
 ```
+
+`None` keeps content, not missing structure: every declared container, table, Cosmos container and SQL schema is
+still created before each run, so a run never depends on what an earlier run created or deleted.
 
 Keep `DisableParallelization = true` on the collection definition, as the example above has it. Two runs
 of one hosted collection share the same containers, so a parallel run would purge the data another run is
@@ -597,7 +611,7 @@ public sealed class CustomInfrastructure : DockerAzureInfrastructureDefinition
     }
 }
 
-TimelineRun run = await timeline
+await timeline
     .SetupRun(config)
     .SetEnv(DockerAzureEnvironment.For<DefaultFunctionApp>().Include<CustomInfrastructure>())
     .RunAsync();

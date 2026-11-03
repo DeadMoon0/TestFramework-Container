@@ -98,23 +98,22 @@ public class StubContainerSmokeTests
             .Trigger(WebExt.Stub.Calls("payments")).Label("calls")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(CreateConfig())
+        await timeline.SetupRun(CreateConfig())
             .SetEnv(CreateEnvironment())
-            .RunAsync();
+            .RunAsync(run =>
+            {
+                // The application answered with what the stub told it, which proves the call really went out
+                // and came back rather than being skipped.
+                run.ApiStatus("create").Should().Be(HttpStatusCode.Created);
+                run.ApiBody("create").Should().Contain("captured");
 
-        run.EnsureRanToCompletion();
+                // And the stub's own log proves what was sent, which no response body could show.
+                run.StubCall("charged").Select(call => call.Body).Should().Contain("\"amount\":30");
+                run.StubCalls("calls").Should().HaveCount(1);
+                run.StubUnmatchedCalls("calls").Should().HaveCount(0);
 
-        // The application answered with what the stub told it, which proves the call really went out
-        // and came back rather than being skipped.
-        run.ApiStatus("create").Should().Be(HttpStatusCode.Created);
-        run.ApiBody("create").Should().Contain("captured");
-
-        // And the stub's own log proves what was sent, which no response body could show.
-        run.StubCall("charged").Select(call => call.Body).Should().Contain("\"amount\":30");
-        run.StubCalls("calls").Should().HaveCount(1);
-        run.StubUnmatchedCalls("calls").Should().HaveCount(0);
-
-        Assert.True(run.EnvironmentContext.Contains(DockerWebEnvironment.StubComponentId));
+                Assert.True(run.EnvironmentContext.Contains(DockerWebEnvironment.StubComponentId));
+            });
     }
 
     [Fact]
@@ -124,27 +123,26 @@ public class StubContainerSmokeTests
             .Trigger(WebExt.Api.IsLive("orders", ApiAlivenessLevel.Healthy)).Label("live")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(CreateConfig())
+        await timeline.SetupRun(CreateConfig())
             .SetEnv(CreateEnvironment())
-            .RunAsync();
+            .RunAsync(run =>
+            {
+                StubComponentState? state = run.EnvironmentContext.GetState<StubComponentState>(DockerWebEnvironment.StubComponentId);
+                Assert.NotNull(state);
+                RunningStub stub = state!.GetRequiredStub("payments");
 
-        run.EnsureRanToCompletion();
+                // A mapping the server rejected would simply be absent, so the count is the proof it loaded.
+                Assert.Equal(1, stub.MappingCount);
+                Assert.Equal("stub-payments", stub.NetworkBaseUrl.Host);
+                Assert.NotEqual(stub.NetworkBaseUrl, stub.HostBaseUrl);
 
-        StubComponentState? state = run.EnvironmentContext.GetState<StubComponentState>(DockerWebEnvironment.StubComponentId);
-        Assert.NotNull(state);
-        RunningStub stub = state!.GetRequiredStub("payments");
+                ApiComponentState? apiState = run.EnvironmentContext.GetState<ApiComponentState>(DockerWebEnvironment.ApiComponentId);
+                Assert.NotNull(apiState);
 
-        // A mapping the server rejected would simply be absent, so the count is the proof it loaded.
-        Assert.Equal(1, stub.MappingCount);
-        Assert.Equal("stub-payments", stub.NetworkBaseUrl.Host);
-        Assert.NotEqual(stub.NetworkBaseUrl, stub.HostBaseUrl);
-
-        ApiComponentState? apiState = run.EnvironmentContext.GetState<ApiComponentState>(DockerWebEnvironment.ApiComponentId);
-        Assert.NotNull(apiState);
-
-        // The application was given the network address of the stub, never the host-mapped one.
-        // Port 80 is the scheme default, so it does not appear in the address.
-        Assert.Contains("http://stub-payments/", apiState!.GetRequiredApi("orders").SettingsJson, StringComparison.Ordinal);
-        Assert.DoesNotContain(stub.HostBaseUrl.ToString(), apiState.GetRequiredApi("orders").SettingsJson, StringComparison.Ordinal);
+                // The application was given the network address of the stub, never the host-mapped one.
+                // Port 80 is the scheme default, so it does not appear in the address.
+                Assert.Contains("http://stub-payments/", apiState!.GetRequiredApi("orders").SettingsJson, StringComparison.Ordinal);
+                Assert.DoesNotContain(stub.HostBaseUrl.ToString(), apiState.GetRequiredApi("orders").SettingsJson, StringComparison.Ordinal);
+            });
     }
 }

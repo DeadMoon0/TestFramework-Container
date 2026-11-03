@@ -30,7 +30,7 @@ internal sealed class OrdersApiDefinition : DockerApiDefinition
 
 internal static class ApplicationRun
 {
-    public static async Task<RunningApi> Run(ConfigInstance config)
+    public static async Task Run(ConfigInstance config)
     {
         #region snippet:api-run
         Timeline timeline = Timeline.Create()
@@ -40,15 +40,18 @@ internal static class ApplicationRun
                 .WithParameter("name", "container-order"))
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(config)
+        await timeline.SetupRun(config)
             .SetEnv(DockerWebEnvironment.For<SalesSqlDefinition>().Include<OrdersApiDefinition>())
-            .RunAsync();
-
-        run.EnsureRanToCompletion();
-        run.ApiStatus("create").Should().Be(HttpStatusCode.Created);
-        run.SqlRow<Order>("created").Select(order => order.Quantity).Should().Be(7);
+            .RunAsync(run =>
+            {
+                run.ApiStatus("create").Should().Be(HttpStatusCode.Created);
+                run.SqlRow<Order>("created").Select(order => order.Quantity).Should().Be(7);
+            });
         #endregion
+    }
 
+    public static RunningApi Api(TimelineRun run)
+    {
         #region snippet:api-state
         ApiComponentState state = run.EnvironmentContext.GetState<ApiComponentState>(DockerWebEnvironment.ApiComponentId)!;
         RunningApi api = state.GetRequiredApi("orders");

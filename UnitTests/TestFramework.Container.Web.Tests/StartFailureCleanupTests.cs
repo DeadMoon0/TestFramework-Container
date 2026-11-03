@@ -53,16 +53,18 @@ public sealed class StartFailureCleanupTests
     {
         IReadOnlyList<string> before = await SqlServerContainersAsync();
 
-        TimelineRun run = await Timeline.Create()
+        await Timeline.Create()
             .Trigger(WebExt.Sql.Execute("main", "SELECT 1")).Label("query")
             .Build()
             .SetupRun(ConfigInstance.Create().LoadWebConfig().Build())
             .SetEnv(DockerWebEnvironment.For<KeylessSqlDefinition>())
-            .RunAsync();
-
-        // The environment really did fail - otherwise the test would pass without ever reaching the path
-        // it is about. The Pre-Setup stage is where the environment is built.
-        Assert.Equal(StageState.Error, run.Stages.First().Result.State);
+            // The environment really did fail - otherwise the test would pass without ever reaching the path
+            // it is about. The Pre-Setup stage is where the environment is built.
+            .RunAsync(run =>
+            {
+                run.ExpectIncomplete();
+                Assert.Equal(StageState.Error, run.Stages.First().Result.State);
+            });
 
         IReadOnlyList<string> leaked = (await SqlServerContainersAsync()).Except(before).ToList();
         Assert.True(leaked.Count == 0, $"SQL Server container(s) left running after the failed start: {string.Join(", ", leaked)}");

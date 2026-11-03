@@ -19,12 +19,11 @@ public sealed class OrdersFixture : DockerWebHostedCollectionFixture<OrdersStack
 
 internal static class HostedRun
 {
-    public static async Task<TimelineRun> Run(Timeline timeline, ConfigInstance config, OrdersFixture fixture)
+    public static async Task Run(Timeline timeline, ConfigInstance config, OrdersFixture fixture)
     {
         #region snippet:hosted-collection
         // in a test of the collection
-        TimelineRun run = await timeline.SetupRun(config).SetEnv(fixture.GetEnv()).RunAsync();
+        await timeline.SetupRun(config).SetEnv(fixture.GetEnv()).RunAsync();
         #endregion
-        return run;
     }
 }

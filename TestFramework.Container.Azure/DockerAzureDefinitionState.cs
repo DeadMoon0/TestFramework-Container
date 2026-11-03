@@ -39,8 +39,11 @@ internal sealed class DockerAzureDefinitionState
     public void AddDefinition(DockerAzureDefinition definition)
     {
         Type definitionType = definition.GetType();
-        if (!_definitionTypes.Add(definitionType))
+        if (_definitionTypes.Contains(definitionType))
             return;
+
+        RefuseStructureNobodyCouldCreate(definition);
+        _definitionTypes.Add(definitionType);
 
         DockerAzureDefinitionMetadata metadata = new(
             definition,
@@ -103,6 +106,38 @@ internal sealed class DockerAzureDefinitionState
             default:
                 throw new UnsupportedFrameworkValueException($"Unsupported Docker Azure definition type '{definition.GetType().FullName}'.");
         }
+    }
+
+    /// <summary>
+    /// Refuses a definition whose declared structure the environment could not create, before anything is started.
+    /// </summary>
+    /// <remarks>
+    /// Both used to pass planning and leave the structure missing: a Cosmos container with no partition key was
+    /// skipped when the emulator started, and the second of two contexts creating one database's schema lost every
+    /// table but the ones the first had already created. The artifact that wrote into it was then the first to say so.
+    /// </remarks>
+    private void RefuseStructureNobodyCouldCreate(DockerAzureDefinition definition)
+    {
+        switch (definition)
+        {
+            case DockerCosmosDbDefinition cosmos when cosmos.ResolvePartitionKeyPath() is null:
+                throw new FrameworkConfigurationException($"{definition.GetType().Name} declares Cosmos identifier '{cosmos.Identifier}' with neither a partition key path nor a document type, so the environment cannot create its container.")
+                {
+                    RecoverySteps =
+                    [
+                        $"Override {nameof(DockerCosmosDbDefinition.ModelType)} or derive from DockerCosmosDbDefinition<TDocument>, whose document type declares the key.",
+                        "Or override PartitionKeyPath, such as \"/tenantId\".",
+                    ],
+                };
+            case DockerSqlDatabaseDefinition sql:
+                // Here for the names definitions declare; a name that comes from configuration is checked when the
+                // SQL container starts, which is the first time it is known.
+                DockerSqlDatabaseDefinition.RefuseSharedSchemaOwnership([.. Definitions.OfType<DockerSqlDatabaseDefinition>().Append(sql).SelectMany(DeclaredSchemaOwner)]);
+                break;
+        }
+
+        static IEnumerable<(DockerSqlDatabaseDefinition Definition, string DatabaseName)> DeclaredSchemaOwner(DockerSqlDatabaseDefinition definition)
+            => definition.OwnsSchema && definition.TryCreateDefaultConfig(out SqlDatabaseConfig config) ? [(definition, config.DatabaseName)] : [];
     }
 
     private void AddDependencyDefinition(Type dependencyType, Type ownerType)
@@ -270,12 +305,8 @@ internal sealed class DockerAzureDefinitionState
 
     private void AddServiceBusEndpoint(string origin, ServiceBusConfig config)
     {
-        if (!string.IsNullOrWhiteSpace(config.QueueName))
-            ServiceBusEndpoints.Add((origin, ServiceBusEndpointKind.Queue, config.QueueName, null));
-        else if (!string.IsNullOrWhiteSpace(config.TopicName) && !string.IsNullOrWhiteSpace(config.SubscriptionName))
-            ServiceBusEndpoints.Add((origin, ServiceBusEndpointKind.TopicSubscription, config.TopicName, config.SubscriptionName));
-        else if (!string.IsNullOrWhiteSpace(config.TopicName))
-            ServiceBusEndpoints.Add((origin, ServiceBusEndpointKind.Topic, config.TopicName, null));
+        if (DockerAzureEnvironment.ServiceBusEndpointOf(config) is { } endpoint)
+            ServiceBusEndpoints.Add((origin, endpoint.Kind, endpoint.EntityName, endpoint.SubscriptionName));
     }
 
     private void SetServiceBusTopologySource(ServiceBusTopologySource source)

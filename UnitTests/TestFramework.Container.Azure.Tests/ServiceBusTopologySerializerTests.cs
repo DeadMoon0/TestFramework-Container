@@ -315,6 +315,109 @@ public class ServiceBusTopologySerializerTests
         Assert.Contains("FileDefinition", refusal.FriendlyMessage, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ATopologyThatSaysNothingAboutLogging_IsUnitedWithOneThatWritesToAFile()
+    {
+        ServiceBusTopologySource orders = Fluent("Orders", ns => ns.AddQueue("orders"));
+        ServiceBusTopologySource events = ServiceBusTopologySource.FromTopology(new DockerServiceBusTopologyBuilder()
+            .AddNamespace("sbemulatorns", ns => ns.AddTopic("events"))
+            .Logging(ServiceBusEmulatorLogging.File)
+            .Build(), "Events");
+
+        string json = ServiceBusTopologySerializer.Serialize(orders.MergeWith(events).Topology!);
+
+        Assert.Contains("\"Type\": \"File\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATopologyThatSaysNothingAboutLogging_LogsToTheConsole_AsTheEmulatorDoesByDefault()
+    {
+        string json = ServiceBusTopologySerializer.Serialize(new DockerServiceBusTopologyBuilder().AddNamespace("sbemulatorns", ns => ns.AddQueue("orders")).Build());
+
+        Assert.Contains("\"Type\": \"Console\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TwoTopologiesThatAskForDifferentLogging_AreRefused()
+    {
+        ServiceBusTopologySource console = ServiceBusTopologySource.FromTopology(new DockerServiceBusTopologyBuilder()
+            .AddNamespace("sbemulatorns", ns => ns.AddQueue("orders")).Logging(ServiceBusEmulatorLogging.Console).Build(), "Console");
+        ServiceBusTopologySource file = ServiceBusTopologySource.FromTopology(new DockerServiceBusTopologyBuilder()
+            .AddNamespace("sbemulatorns", ns => ns.AddQueue("events")).Logging(ServiceBusEmulatorLogging.File).Build(), "File");
+
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => console.MergeWith(file));
+
+        Assert.Contains("logging", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AQueueDeclaredTwiceInOneNamespace_IsRefused()
+    {
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => new DockerServiceBusTopologyBuilder()
+            .AddNamespace("sbemulatorns", ns => ns.AddQueue("orders").AddQueue("orders")));
+
+        Assert.Contains("'orders'", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATopicDeclaredTwiceInOneNamespace_IsRefused()
+    {
+        Assert.Throws<FrameworkConfigurationException>(() => new DockerServiceBusTopologyBuilder()
+            .AddNamespace("sbemulatorns", ns => ns.AddTopic("events").AddTopic("events", topic => topic.AddSubscription("audit"))));
+    }
+
+    [Fact]
+    public void ASubscriptionDeclaredTwiceOnOneTopic_IsRefused()
+    {
+        Assert.Throws<FrameworkConfigurationException>(() => new DockerServiceBusTopologyBuilder()
+            .AddNamespace("sbemulatorns", ns => ns.AddTopic("events", topic => topic.AddSubscription("audit").AddSubscription("audit"))));
+    }
+
+    [Fact]
+    public void ANamespaceDeclaredTwiceInOneTopology_IsRefused()
+    {
+        Assert.Throws<FrameworkConfigurationException>(() => new DockerServiceBusTopologyBuilder()
+            .AddNamespace("sbemulatorns", ns => ns.AddQueue("orders"))
+            .AddNamespace("sbemulatorns", ns => ns.AddQueue("events")));
+    }
+
+    [Fact]
+    public void AQueueAndATopicOfOneName_AreRefused()
+    {
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => new DockerServiceBusTopologyBuilder()
+            .AddNamespace("sbemulatorns", ns => ns.AddQueue("orders").AddTopic("orders")));
+
+        Assert.Contains("'orders'", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EntityNamesThatDifferOnlyInCase_AreOneName()
+    {
+        Assert.Throws<FrameworkConfigurationException>(() => new DockerServiceBusTopologyBuilder()
+            .AddNamespace("sbemulatorns", ns => ns.AddQueue("orders").AddQueue("Orders")));
+    }
+
+    [Fact]
+    public void AQueueOfOneDefinition_AndATopicOfAnother_WithOneName_AreRefused_NamingBoth()
+    {
+        ServiceBusTopologySource queue = Fluent("QueueDefinition", ns => ns.AddQueue("orders"));
+        ServiceBusTopologySource topic = Fluent("TopicDefinition", ns => ns.AddTopic("orders"));
+
+        FrameworkConfigurationException refusal = Assert.Throws<FrameworkConfigurationException>(() => queue.MergeWith(topic));
+
+        Assert.Contains("QueueDefinition", refusal.FriendlyMessage, StringComparison.Ordinal);
+        Assert.Contains("TopicDefinition", refusal.FriendlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TwoDefinitionsSpellingOneEntityInDifferentCase_AreRefused()
+    {
+        ServiceBusTopologySource first = Fluent("First", ns => ns.AddQueue("orders"));
+        ServiceBusTopologySource second = Fluent("Second", ns => ns.AddQueue("Orders"));
+
+        Assert.Throws<FrameworkConfigurationException>(() => first.MergeWith(second));
+    }
+
     private static ServiceBusTopologySource Fluent(string origin, Action<DockerServiceBusNamespaceBuilder> configure)
         => ServiceBusTopologySource.FromTopology(new DockerServiceBusTopologyBuilder().AddNamespace("sbemulatorns", configure).Build(), origin);
 

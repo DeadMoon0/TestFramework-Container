@@ -53,12 +53,10 @@ public sealed class HostedSuite(DockerAzureHostedFixture fixture)
             .Trigger(AzureExt.Trigger.IsLive.Blob("MainStorage", AlivenessLevel.Authenticated))
             .Build();
 
-        TimelineRun run = await timeline
+        await timeline
             .SetupRun()
             .SetEnv(fixture.GetEnv())
             .RunAsync();
-
-        run.EnsureRanToCompletion();
     }
 }
 #endregion

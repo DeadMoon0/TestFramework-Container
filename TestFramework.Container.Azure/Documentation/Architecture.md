@@ -291,7 +291,7 @@ DockerAzureEnvironment environment = new DockerAzureEnvironment()
     .Include<MainBus>()
     .Include<DefaultFunctionApp>();
 
-TimelineRun run = await timeline
+await timeline
     .SetupRun(config)
     .SetEnv(environment)
     .RunAsync();

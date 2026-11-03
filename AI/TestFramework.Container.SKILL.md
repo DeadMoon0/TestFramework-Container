@@ -117,11 +117,19 @@
       ConfigureStorage(s => s.BlobContainer(..).Table(..)), DockerCosmosDbDefinition.PartitionKeyPath, and
       DockerSqlDatabaseDefinition<TContext> (migrates, and serves SQL row artifacts with that context). Artifacts never
       create containers, tables or schema; do not seed placeholder blobs or items to make structure exist.
+      Structure is created on every run of a reused emulator, AzureResetMode.None included; None keeps content only.
+      One database has one schema-owning DockerSqlDatabaseDefinition<TContext>; two on one database name are refused.
     - ServiceBus topology can be supplied fluently through ConfigureServiceBusTopology(...) or via a file path for compatibility.
       The fluent builder covers entity properties, SqlFilter/CorrelationFilter rules with actions, and Logging(...);
-      fluent topologies of several definitions are united, and an endpoint no topology declares is refused at plan time.
+      fluent topologies of several definitions are united, and an endpoint no topology declares is refused at plan time
+      (an entity named only in configuration: before the emulator starts). Logging is unset unless Logging(...) is called,
+      and the emulator then logs to the console. A namespace, queue, topic or subscription declared twice, a queue and a
+      topic sharing a name, and names differing only in case are refused as the topology is declared or united.
     - ServiceBusConfigLocator resolves file-backed topology paths either as an absolute path or relative to AppContext.BaseDirectory.
-    - Cosmos schema creation uses the model type to resolve the partition key path, so the user does not provide PartitionKeyPath manually.
+    - Cosmos schema creation reads the partition key path from the definition's model type (DockerCosmosDbDefinition<TDocument>);
+      only a definition without one sets PartitionKeyPath. A definition with neither is refused when it is included.
+    - A Function App app setting has one writer: two bindings writing different values into one setting, or WithAppSetting on
+      a setting a binding writes, are refused when the Function App is defined.
 </config_model>
 
 <user_requirements>
@@ -153,7 +161,7 @@
     Prefer one shared service-provider builder that loads configuration with LoadDockerAzureConfig().
     Keep assertions focused on run results and environment presence, not on ad-hoc Docker plumbing.
     Docker-backed smoke tests carry [Trait("Category", "DockerSmoke")] and run with the rest of the suite; a machine without Docker leaves them out with --filter "Category!=DockerSmoke". There is no opt-in flag.
-    Keep `SetupRun(...).SetEnv(DockerAzureEnvironment.For<...>()).RunAsync()` examples compact unless component-owned placeholder config is the real point of the sample.
+    Keep `SetupRun(...).SetEnv(DockerAzureEnvironment.For<...>()).RunAsync(run => ...)` examples compact unless component-owned placeholder config is the real point of the sample.
 </style_guide>
 
 <sample_patterns>
@@ -163,8 +171,8 @@
     - build the timeline
     - define named DockerAzureDefinition classes for the concrete components you need
     - let one root component declare its dependent component types
-    - call timeline.SetupRun(config).SetEnv(DockerAzureEnvironment.For<TRootComponent>()).RunAsync()
-    - assert on run completion, environment components, and relevant artifacts
+    - call timeline.SetupRun(config).SetEnv(DockerAzureEnvironment.For<TRootComponent>()).RunAsync(run => ...) and make every assertion inside that callback
+    - inside the callback, assert on environment components and relevant artifacts; completion is checked after the callback (call run.ExpectIncomplete() first in a test about a failing run)
 
     Service Bus emulator pattern:
     - declare ServiceBus entries as normal named configuration
@@ -185,7 +193,7 @@
     Avoid:
     - starting Docker containers manually in test code when DockerAzureEnvironment already models the resource
     - hardcoding mapped Docker ports into the test instead of letting the components publish them on the run
-    - maintaining a separate manual Cosmos partition key path configuration alongside the model type
+    - setting PartitionKeyPath on a definition whose model type already declares the key
     - mixing container-backed setup and direct real-cloud connection strings in the same logical test scenario
     - hiding Service Bus topology ownership so emulator startup requirements become unclear
     - assuming Docker is always available in CI or on developer machines; smoke tests should opt in when they require Docker

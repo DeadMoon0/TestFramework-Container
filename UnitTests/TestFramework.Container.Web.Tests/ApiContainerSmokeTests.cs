@@ -113,21 +113,20 @@ public class ApiContainerSmokeTests
             .Trigger(WebExt.Api.Http("orders").Get("api/orders").Call()).Label("list")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(CreateConfig())
+        await timeline.SetupRun(CreateConfig())
             .SetEnv(DockerWebEnvironment.For<SalesSqlDefinition>().Include<OrdersApiDefinition>())
-            .RunAsync();
+            .RunAsync(run =>
+            {
+                // The application really wrote to the container database, and the test reads it back through
+                // its own SQL connection rather than trusting the response.
+                run.ApiStatus("create").Should().Be(HttpStatusCode.Created);
+                run.SqlRow<Order>("created").Select(order => order.Quantity).Should().Be(7);
+                run.ApiStatus("list").Should().Be(HttpStatusCode.OK);
+                run.ApiBody("list").Should().Contain("container-order");
 
-        run.EnsureRanToCompletion();
-
-        // The application really wrote to the container database, and the test reads it back through
-        // its own SQL connection rather than trusting the response.
-        run.ApiStatus("create").Should().Be(HttpStatusCode.Created);
-        run.SqlRow<Order>("created").Select(order => order.Quantity).Should().Be(7);
-        run.ApiStatus("list").Should().Be(HttpStatusCode.OK);
-        run.ApiBody("list").Should().Contain("container-order");
-
-        Assert.True(run.EnvironmentContext.Contains(DockerWebEnvironment.ApiComponentId));
-        Assert.True(run.EnvironmentContext.Contains(DockerWebEnvironment.SqlServerComponentId));
+                Assert.True(run.EnvironmentContext.Contains(DockerWebEnvironment.ApiComponentId));
+                Assert.True(run.EnvironmentContext.Contains(DockerWebEnvironment.SqlServerComponentId));
+            });
     }
 
     [Fact]
@@ -137,16 +136,16 @@ public class ApiContainerSmokeTests
             .Trigger(WebExt.Api.IsLive("health-only", ApiAlivenessLevel.Healthy)).Label("live")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(CreateConfig())
+        await timeline.SetupRun(CreateConfig())
             .SetEnv(DockerWebEnvironment.For<HealthOnlyApiDefinition>())
-            .RunAsync();
+            .RunAsync(run =>
+            {
+                run.ApiProbe("live").Select(probe => probe.Success).Should().Be(true);
 
-        run.EnsureRanToCompletion();
-        run.ApiProbe("live").Select(probe => probe.Success).Should().Be(true);
-
-        // The SQL component is a dependency of the application component, so it runs, but with
-        // nothing declared it must not start a container.
-        Assert.Null(run.EnvironmentContext.GetState<SqlServerComponentState>(DockerWebEnvironment.SqlServerComponentId));
+                // The SQL component is a dependency of the application component, so it runs, but with
+                // nothing declared it must not start a container.
+                Assert.Null(run.EnvironmentContext.GetState<SqlServerComponentState>(DockerWebEnvironment.SqlServerComponentId));
+            });
     }
 
     [Fact]
@@ -156,25 +155,24 @@ public class ApiContainerSmokeTests
             .Trigger(WebExt.Api.IsLive("orders", ApiAlivenessLevel.Healthy)).Label("live")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(CreateConfig())
+        await timeline.SetupRun(CreateConfig())
             .SetEnv(DockerWebEnvironment.For<SalesSqlDefinition>().Include<OrdersApiDefinition>())
-            .RunAsync();
+            .RunAsync(run =>
+            {
+                ApiComponentState? state = run.EnvironmentContext.GetState<ApiComponentState>(DockerWebEnvironment.ApiComponentId);
+                Assert.NotNull(state);
+                RunningApi api = state!.GetRequiredApi("orders");
 
-        run.EnsureRanToCompletion();
+                Assert.Equal("appsettings.Testing.json", api.SettingsFileName);
 
-        ApiComponentState? state = run.EnvironmentContext.GetState<ApiComponentState>(DockerWebEnvironment.ApiComponentId);
-        Assert.NotNull(state);
-        RunningApi api = state!.GetRequiredApi("orders");
+                // The plan says exactly what ran: the project that was named, and the image built from it.
+                Assert.Equal(ContainerSourceKind.Project, api.Plan.Kind);
+                Assert.EndsWith("TestFramework.Container.Web.SampleApi.csproj", api.Plan.ProjectPath!, StringComparison.Ordinal);
+                Assert.StartsWith("testframework-orders:", api.Plan.Image!, StringComparison.Ordinal);
+                Assert.Equal($"mcr.microsoft.com/dotnet/aspnet:{CurrentTargetFramework[3..]}", api.Plan.RuntimeImage);
 
-        Assert.Equal("appsettings.Testing.json", api.SettingsFileName);
-
-        // The plan says exactly what ran: the project that was named, and the image built from it.
-        Assert.Equal(ContainerSourceKind.Project, api.Plan.Kind);
-        Assert.EndsWith("TestFramework.Container.Web.SampleApi.csproj", api.Plan.ProjectPath!, StringComparison.Ordinal);
-        Assert.StartsWith("testframework-orders:", api.Plan.Image!, StringComparison.Ordinal);
-        Assert.Equal($"mcr.microsoft.com/dotnet/aspnet:{CurrentTargetFramework[3..]}", api.Plan.RuntimeImage);
-
-        // The application is given the network address of the database, never the host-mapped one.
-        Assert.Contains($"Data Source={DockerWebDefaults.MsSqlNetworkAlias},1433", api.SettingsJson, StringComparison.Ordinal);
+                // The application is given the network address of the database, never the host-mapped one.
+                Assert.Contains($"Data Source={DockerWebDefaults.MsSqlNetworkAlias},1433", api.SettingsJson, StringComparison.Ordinal);
+            });
     }
 }

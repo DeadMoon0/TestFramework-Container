@@ -211,6 +211,21 @@ public sealed partial class DockerAzureEnvironment : EnvironmentProviderBase, IR
         => _definitionState.Definitions.OfType<DockerSqlDatabaseDefinition>().FirstOrDefault(definition => definition.Identifier == identifier);
 
     /// <summary>
+    /// Refuses a database whose schema two served definitions create, by the names this run resolved.
+    /// </summary>
+    /// <remarks>
+    /// Including a definition already refuses it for the names definitions declare; a name that comes from
+    /// configuration is known only to a run.
+    /// </remarks>
+    internal void RefuseSharedSchemaOwnership(RunContext context)
+        => DockerSqlDatabaseDefinition.RefuseSharedSchemaOwnership([.. ServedSqlDatabaseIdentifiers
+            .Select(identifier => (Identifier: identifier, Definition: SqlDefinitionFor(identifier)))
+            .Where(served => served.Definition is { OwnsSchema: true })
+            .Select(served => (served.Definition!, context.Values.Require(
+                ValueRef.For(AzureResourceKinds.SqlDatabase, served.Identifier, AzureResourceKinds.DatabaseNameValue),
+                ResourceVantage.Host)))]);
+
+    /// <summary>
     /// Creates an environment with no definitions included. The container components are registered, and storage,
     /// Cosmos and SQL artifacts are mapped to the emulator that serves them.
     /// </summary>

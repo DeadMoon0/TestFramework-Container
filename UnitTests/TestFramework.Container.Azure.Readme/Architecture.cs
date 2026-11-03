@@ -91,7 +91,7 @@ public sealed class ReplyConsumer : DockerFunctionAppDefinition
 
 internal static class ArchitectureRun
 {
-    public static async Task<TimelineRun> Run(Timeline timeline, ConfigInstance config)
+    public static async Task Run(Timeline timeline, ConfigInstance config)
     {
         #region snippet:arch-composition
         DockerAzureEnvironment environment = new DockerAzureEnvironment()
@@ -100,11 +100,10 @@ internal static class ArchitectureRun
             .Include<MainBus>()
             .Include<DefaultFunctionApp>();
 
-        TimelineRun run = await timeline
+        await timeline
             .SetupRun(config)
             .SetEnv(environment)
             .RunAsync();
         #endregion
-        return run;
     }
 }

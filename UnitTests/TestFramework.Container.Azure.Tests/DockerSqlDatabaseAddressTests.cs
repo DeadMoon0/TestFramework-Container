@@ -31,19 +31,19 @@ public class DockerSqlDatabaseAddressTests
     {
         SqlAddresses seen = new();
 
-        TimelineRun run = await Timeline.Create()
+        await Timeline.Create()
             .Trigger(new ReadsSqlAddresses(seen))
             .Build()
             .SetupRun(ConfigInstance.Create().LoadDockerAzureConfig().Build())
             .SetEnv(DockerAzureEnvironment.For<OrdersSqlDefinition>())
-            .RunAsync();
+            .RunAsync(run =>
+            {
+                Assert.Equal(DatabaseName, seen.ConnectedDatabase);
 
-        run.EnsureRanToCompletion();
-        Assert.Equal(DatabaseName, seen.ConnectedDatabase);
-
-        SqlConnectionStringBuilder network = new(seen.NetworkConnectionString);
-        Assert.Equal(DatabaseName, network.InitialCatalog);
-        Assert.StartsWith(ServiceBusBuilder.DatabaseNetworkAlias + ",", network.DataSource, StringComparison.Ordinal);
+                SqlConnectionStringBuilder network = new(seen.NetworkConnectionString);
+                Assert.Equal(DatabaseName, network.InitialCatalog);
+                Assert.StartsWith(ServiceBusBuilder.DatabaseNetworkAlias + ",", network.DataSource, StringComparison.Ordinal);
+            });
     }
 
     private sealed class OrdersSqlDefinition : DockerSqlDatabaseDefinition

@@ -36,6 +36,9 @@ internal sealed class ServiceBusEnvComponent : DockerAzureEnvComponent
         // Called for its effect, not its result: it refuses a used identifier with no configuration entry, and
         // seeds the store the run resolves for the ones that have defaults. Nothing writes to it any more.
         EnvComponentResourceGuard.EnsureSupplied(context, AzureResourceKinds.ServiceBusKind, dockerEnvironment.UsedServiceBusIdentifiers, "Service Bus environment setup");
+
+        // Before the emulator starts, which takes a minute: a name the topology does not declare is refused either way.
+        dockerEnvironment.EnsureConfiguredEndpointsAreDeclared(context);
         INetwork network = StateOf<INetwork>(context, DockerAzureEnvironment.NetworkComponentId);
         MsSqlRuntimeState sql = StateOf<MsSqlRuntimeState>(context, DockerAzureEnvironment.MsSqlComponentId);
         MaterializedServiceBusTopology materializedTopology = ServiceBusTopologyMaterializer.Materialize(dockerEnvironment.GetServiceBusTopologySource(), context.Logger);

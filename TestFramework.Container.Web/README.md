@@ -47,15 +47,15 @@ Timeline timeline = Timeline.Create()
     .Trigger(WebExt.Sql.Scalar<int>("main", "SELECT COUNT(1) FROM [Orders]")).Label("count")
     .Build();
 
-TimelineRun run = await timeline.SetupRun(config)
+await timeline.SetupRun(config)
     .SetEnv(DockerWebEnvironment.For<SampleSqlDefinition>())
     .AddArtifact("order",
         WebExt.Artifact.Sql.Row<Order>("main", "1"),
         new SqlRowArtifactData<Order>(new Order { Id = 1, Name = "sample", Quantity = 3 }))
-    .RunAsync();
-
-run.EnsureRanToCompletion();
-run.SqlScalar<int>("count").Should().Be(1);
+    .RunAsync(run =>
+    {
+        run.SqlScalar<int>("count").Should().Be(1);
+    });
 ```
 
 `LoadWebConfig()` is required even with no `Sql` section in the settings: it registers the store the
@@ -118,7 +118,7 @@ public sealed class OrdersStack : IDockerWebHostedFixtureState
 public sealed class OrdersFixture : DockerWebHostedCollectionFixture<OrdersStack>, IAsyncLifetime;
 
 // in a test of the collection
-TimelineRun run = await timeline.SetupRun(config).SetEnv(fixture.GetEnv()).RunAsync();
+await timeline.SetupRun(config).SetEnv(fixture.GetEnv()).RunAsync();
 ```
 
 The persistent configuration is what the server is provisioned with, once, before any run - register the
@@ -161,13 +161,13 @@ Timeline timeline = Timeline.Create()
         .WithParameter("name", "container-order"))
     .Build();
 
-TimelineRun run = await timeline.SetupRun(config)
+await timeline.SetupRun(config)
     .SetEnv(DockerWebEnvironment.For<SalesSqlDefinition>().Include<OrdersApiDefinition>())
-    .RunAsync();
-
-run.EnsureRanToCompletion();
-run.ApiStatus("create").Should().Be(HttpStatusCode.Created);
-run.SqlRow<Order>("created").Select(order => order.Quantity).Should().Be(7);
+    .RunAsync(run =>
+    {
+        run.ApiStatus("create").Should().Be(HttpStatusCode.Created);
+        run.SqlRow<Order>("created").Select(order => order.Quantity).Should().Be(7);
+    });
 ```
 
 The response says what the API claims; the row says what actually happened.
@@ -206,7 +206,7 @@ component state, so what actually ran is never something you have to infer.
 
 Settings become a generated `appsettings.<Environment>.json` copied in beside the application, not a
 set of doubly underscored environment variables — a file can be read back when a run misbehaves. It
-is written to the run log, and kept on the state:
+is written to the run log, and kept on the state the `RunAsync` callback reads:
 
 <!-- snippet: api-state -->
 ```csharp
@@ -268,11 +268,12 @@ Timeline timeline = Timeline.Create()
     .Trigger(WebExt.Stub.Calls("payments")).Label("calls")
     .Build();
 
-TimelineRun run = await timeline.SetupRun(config).SetEnv(environment).RunAsync();
-
-run.StubCall("charged").Select(call => call.Body).Should().Contain("\"amount\":30");
-run.StubCalls("calls").Should().HaveCount(1);
-run.StubUnmatchedCalls("calls").Should().HaveCount(0);   // nothing was called that was not declared
+await timeline.SetupRun(config).SetEnv(environment).RunAsync(run =>
+{
+    run.StubCall("charged").Select(call => call.Body).Should().Contain("\"amount\":30");
+    run.StubCalls("calls").Should().HaveCount(1);
+    run.StubUnmatchedCalls("calls").Should().HaveCount(0);   // nothing was called that was not declared
+});
 ```
 
 Mappings are declarative because a container cannot call back into the test process. Handlebars
@@ -364,7 +365,7 @@ builder.WithConfigFile("assets/config.json", ctx =>
 ```
 
 Every generated file — the nginx config included — is logged verbatim and kept on the component
-state, so a test can state what was actually served:
+state, so a test's `RunAsync` callback can state what was actually served:
 
 <!-- snippet: site-state -->
 ```csharp

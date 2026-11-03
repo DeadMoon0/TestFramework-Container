@@ -37,15 +37,15 @@ internal static class QuickstartRun
             .Trigger(WebExt.Sql.Scalar<int>("main", "SELECT COUNT(1) FROM [Orders]")).Label("count")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(config)
+        await timeline.SetupRun(config)
             .SetEnv(DockerWebEnvironment.For<SampleSqlDefinition>())
             .AddArtifact("order",
                 WebExt.Artifact.Sql.Row<Order>("main", "1"),
                 new SqlRowArtifactData<Order>(new Order { Id = 1, Name = "sample", Quantity = 3 }))
-            .RunAsync();
-
-        run.EnsureRanToCompletion();
-        run.SqlScalar<int>("count").Should().Be(1);
+            .RunAsync(run =>
+            {
+                run.SqlScalar<int>("count").Should().Be(1);
+            });
         #endregion
     }
 }

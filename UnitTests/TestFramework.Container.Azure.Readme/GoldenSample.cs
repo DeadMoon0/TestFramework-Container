@@ -29,13 +29,13 @@ public class ContainerAzureSample
             .Trigger(AzureExt.Trigger.IsLive.Blob("orders", AlivenessLevel.Authenticated))
             .Build();
 
-        TimelineRun run = await timeline
+        await timeline
             .SetupRun(ConfigInstance.Create().LoadDockerAzureConfig().Build())
             .SetEnv(DockerAzureEnvironment.For<OrdersStorage>())
-            .RunAsync();
-
-        run.EnsureRanToCompletion();
-        Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId));
+            .RunAsync(run =>
+            {
+                Assert.True(run.EnvironmentContext.Contains(DockerAzureEnvironment.AzuriteComponentId));
+            });
     }
 }
 #endregion

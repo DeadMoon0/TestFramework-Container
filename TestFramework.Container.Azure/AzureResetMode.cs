@@ -31,5 +31,9 @@ public enum AzureResetMode
     /// <summary>
     /// Leave whatever the previous run wrote in place.
     /// </summary>
+    /// <remarks>
+    /// Content only: the structure the definitions declare is still created before each run, so a run never depends on
+    /// what an earlier one created or deleted.
+    /// </remarks>
     None,
 }

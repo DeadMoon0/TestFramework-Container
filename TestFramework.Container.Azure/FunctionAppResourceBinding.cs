@@ -17,6 +17,12 @@ internal sealed record FunctionAppResourceBinding(
     IReadOnlyDictionary<FunctionAppSetting, string> SettingNames,
     DockerServiceBusEndpoint? ServiceBusEndpoint = null)
 {
+    /// <summary>
+    /// Settings whose value the binding knows when it is declared, such as the app setting that names a declared blob
+    /// container, by setting name.
+    /// </summary>
+    public IReadOnlyList<(string Name, string Value)> DeclaredSettings { get; init; } = [];
+
     public static IReadOnlyDictionary<FunctionAppSetting, string> Names(params (FunctionAppSetting Setting, string? Name)[] names)
     {
         Dictionary<FunctionAppSetting, string> map = [];

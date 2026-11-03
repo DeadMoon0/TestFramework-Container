@@ -43,7 +43,7 @@ public sealed class StartFailureCleanupTests
     {
         IReadOnlyList<string> before = await SqlServerContainersAsync();
 
-        TimelineRun run = await Timeline.Create()
+        await Timeline.Create()
             .Trigger(AzureExt.Trigger.IsLive.SqlDatabase("sql")).Label("live")
             .Build()
             .SetupRun(ConfigInstance.Create()
@@ -55,10 +55,12 @@ public sealed class StartFailureCleanupTests
                 })
                 .Build())
             .SetEnv(new DockerAzureEnvironment().Include<NoPatience>())
-            .RunAsync();
-
-        // The environment really failed - otherwise this would pass without reaching the path it is about.
-        Assert.Equal(StageState.Error, run.Stages.First().Result.State);
+            // The environment really failed - otherwise this would pass without reaching the path it is about.
+            .RunAsync(run =>
+            {
+                run.ExpectIncomplete();
+                Assert.Equal(StageState.Error, run.Stages.First().Result.State);
+            });
 
         IReadOnlyList<string> leaked = (await SqlServerContainersAsync()).Except(before).ToList();
         Assert.True(leaked.Count == 0, $"SQL Server container(s) left running after the failed start: {string.Join(", ", leaked)}");

@@ -11,8 +11,9 @@ namespace TestFramework.Container.Azure;
 /// <see cref="DockerFunctionAppDefinition"/>'s <c>Configure</c> override.
 /// </summary>
 /// <remarks>
-/// Each binding kind (storage, Cosmos, Service Bus trigger, Service Bus reply) is held once: binding the same kind
-/// again replaces the earlier binding.
+/// Several resources of one kind can be bound, each under its own setting names. Every app setting has one writer:
+/// two bindings that would write different values into one setting are refused when they are declared, and so is
+/// <see cref="WithAppSetting"/> on a setting a binding writes.
 /// </remarks>
 public sealed class DockerFunctionAppBuilder
 {
@@ -44,6 +45,7 @@ public sealed class DockerFunctionAppBuilder
         ArgumentNullException.ThrowIfNull(binding);
 
         TStorage definition = new();
+        (IReadOnlyCollection<string> blobContainers, IReadOnlyCollection<string> tables) = definition.DeclaredStructure();
         AddDependency(typeof(TStorage), binding.Ownership);
         AddResourceBinding(new FunctionAppResourceBinding(
             FunctionAppResourceBindingKind.StorageAccount,
@@ -52,18 +54,26 @@ public sealed class DockerFunctionAppBuilder
                 (FunctionAppSetting.Connection, binding.ConnectionSettingName),
                 (FunctionAppSetting.HostStorage, binding.HostStorageSettingName),
                 (FunctionAppSetting.BlobContainerName, binding.BlobContainerNameSettingName),
-                (FunctionAppSetting.TableName, binding.TableNameSettingName))));
-
-        (IReadOnlyCollection<string> blobContainers, IReadOnlyCollection<string> tables) = definition.DeclaredStructure();
-        BindDeclared(binding.BlobContainerSettings, blobContainers, "blob container", typeof(TStorage));
-        BindDeclared(binding.TableSettings, tables, "table", typeof(TStorage));
+                (FunctionAppSetting.TableName, binding.TableNameSettingName)))
+        {
+            DeclaredSettings =
+            [
+                .. Declared(binding.BlobContainerSettings, blobContainers, "blob container", typeof(TStorage)),
+                .. Declared(binding.TableSettings, tables, "table", typeof(TStorage)),
+            ],
+        });
         return this;
     }
 
     /// <summary>
-    /// Names declared containers or tables in app settings, refusing one the storage definition does not declare.
+    /// The app settings that name declared containers or tables, refusing a name the storage definition does not
+    /// declare.
     /// </summary>
-    private void BindDeclared(IReadOnlyDictionary<string, string> settings, IReadOnlyCollection<string> declared, string kind, Type storageDefinition)
+    /// <remarks>
+    /// Carried by the binding rather than added as extra app settings, so the check every binding goes through sees
+    /// them: as extra settings, a binding value written later replaced them without a word.
+    /// </remarks>
+    private static IEnumerable<(string Name, string Value)> Declared(IReadOnlyDictionary<string, string> settings, IReadOnlyCollection<string> declared, string kind, Type storageDefinition)
     {
         foreach ((string settingName, string name) in settings)
         {
@@ -74,7 +84,7 @@ public sealed class DockerFunctionAppBuilder
                     AvailableOptions = [.. declared],
                 };
 
-            WithAppSetting(settingName, name);
+            yield return (settingName, name);
         }
     }
 
@@ -223,11 +233,21 @@ public sealed class DockerFunctionAppBuilder
     /// <summary>
     /// Adds an app setting the Functions host container starts with. Setting the same key again replaces the value.
     /// </summary>
+    /// <remarks>
+    /// A setting a binding writes is refused: the binding's value would replace this one when the host starts.
+    /// </remarks>
     /// <param name="key">The setting name.</param>
     /// <param name="value">The setting value.</param>
     /// <returns>This builder.</returns>
+    /// <exception cref="FrameworkConfigurationException">A binding writes <paramref name="key"/>.</exception>
     public DockerFunctionAppBuilder WithAppSetting(string key, string value)
     {
+        foreach (SettingWrite write in ResourceBindings.SelectMany(Writes))
+        {
+            if (SameSetting(write.Name, key))
+                throw SetByHandAndByBinding(key, write.Binding);
+        }
+
         AdditionalSettings[key] = value;
         return this;
     }
@@ -250,31 +270,65 @@ public sealed class DockerFunctionAppBuilder
     /// names - so a second binding of a kind is added, not swapped for the first. Replacing it used to drop the
     /// earlier binding without a word, and the host then started without a setting nobody could see was missing.
     /// Two bindings may name the same setting only when they would write the same value into it, as every storage
-    /// binding does with <c>AzureWebJobsStorage</c>.
+    /// binding does with <c>AzureWebJobsStorage</c>. A setting set by hand has no second writer either.
     /// </remarks>
     private void AddResourceBinding(FunctionAppResourceBinding binding)
     {
-        foreach ((FunctionAppSetting setting, string name) in binding.SettingNames)
+        SettingWrite[] existingWrites = [.. ResourceBindings.SelectMany(Writes)];
+        SettingWrite[] incomingWrites = [.. Writes(binding)];
+
+        for (int index = 0; index < incomingWrites.Length; index++)
         {
-            foreach (FunctionAppResourceBinding existing in ResourceBindings)
+            SettingWrite incoming = incomingWrites[index];
+            if (AdditionalSettings.Keys.FirstOrDefault(key => SameSetting(key, incoming.Name)) is { } handSet)
+                throw SetByHandAndByBinding(handSet, binding);
+
+            // Within one binding, two of its resource's values under one setting name are left alone - a storage
+            // binding may put its connection under the host-storage name. A declared setting is checked against
+            // everything the binding writes.
+            IEnumerable<SettingWrite> others = existingWrites.Concat(incomingWrites.Take(index).Where(earlier => earlier.Setting is null || incoming.Setting is null));
+
+            foreach (SettingWrite other in others)
             {
-                foreach ((FunctionAppSetting existingSetting, string existingName) in existing.SettingNames)
+                if (SameSetting(other.Name, incoming.Name) && !WritesTheSameValue(other, incoming))
                 {
-                    if (string.Equals(existingName, name, StringComparison.OrdinalIgnoreCase)
-                        && !WritesTheSameValue(existing, existingSetting, binding, setting))
+                    throw new FrameworkConfigurationException(
+                        $"App setting '{incoming.Name}' is bound twice with different values: by the {other.Binding.Kind} binding of '{other.Binding.ResourceIdentifier}' and by the {binding.Kind} binding of '{binding.ResourceIdentifier}'.")
                     {
-                        throw new FrameworkConfigurationException(
-                            $"App setting '{name}' is bound twice with different values: by the {existing.Kind} binding of '{existing.ResourceIdentifier}' and by the {binding.Kind} binding of '{binding.ResourceIdentifier}'.")
-                        {
-                            RecoverySteps = ["Give one of the two bindings its own setting name."],
-                        };
-                    }
+                        RecoverySteps = ["Give one of the two bindings its own setting name."],
+                    };
                 }
             }
         }
 
         ResourceBindings.Add(binding);
     }
+
+    /// <summary>One app setting a binding writes: from one of its resource's values, or a value it declared.</summary>
+    private readonly record struct SettingWrite(string Name, FunctionAppResourceBinding Binding, FunctionAppSetting? Setting, string? DeclaredValue);
+
+    private static IEnumerable<SettingWrite> Writes(FunctionAppResourceBinding binding)
+        => binding.SettingNames.Select(pair => new SettingWrite(pair.Value, binding, pair.Key, null))
+            .Concat(binding.DeclaredSettings.Select(pair => new SettingWrite(pair.Name, binding, null, pair.Value)));
+
+    // App settings reach the host as environment variables, whose names Windows and the Functions host compare
+    // without regard to case.
+    private static bool SameSetting(string left, string right)
+        => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private static bool WritesTheSameValue(SettingWrite left, SettingWrite right)
+        => (left.Setting, right.Setting) switch
+        {
+            ({ } leftSetting, { } rightSetting) => WritesTheSameValue(left.Binding, leftSetting, right.Binding, rightSetting),
+            (null, null) => string.Equals(left.DeclaredValue, right.DeclaredValue, StringComparison.Ordinal),
+            _ => false,
+        };
+
+    private static FrameworkConfigurationException SetByHandAndByBinding(string key, FunctionAppResourceBinding binding)
+        => new($"App setting '{key}' is set with WithAppSetting and written by the {binding.Kind} binding of '{binding.ResourceIdentifier}'; the binding's value would replace the one set by hand.")
+        {
+            RecoverySteps = ["Leave the setting to the binding, or give the binding another setting name for it."],
+        };
 
     // The same value is the same setting of the same resource - and for an entity or subscription name, the same
     // endpoint too. A connection is the resource's whichever endpoint the binding selected.

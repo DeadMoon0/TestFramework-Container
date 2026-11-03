@@ -48,8 +48,8 @@ public class DeclaredStructureSmokeTests(DockerAzureSmokeCollectionFixture fixtu
             }))
             .Build();
 
-        (await leaveSomething.SetupRun().SetEnv(fixture.GetEnv()).RunAsync()).EnsureRanToCompletion();
-        (await lookAgain.SetupRun().SetEnv(fixture.GetEnv()).RunAsync()).EnsureRanToCompletion();
+        await leaveSomething.SetupRun().SetEnv(fixture.GetEnv()).RunAsync();
+        await lookAgain.SetupRun().SetEnv(fixture.GetEnv()).RunAsync();
     }
 
     [Fact]
@@ -60,12 +60,10 @@ public class DeclaredStructureSmokeTests(DockerAzureSmokeCollectionFixture fixtu
             .SetupArtifact("blob")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun()
+        TimelineRunFailedException failure = await Assert.ThrowsAsync<TimelineRunFailedException>(() => timeline.SetupRun()
             .SetEnv(fixture.GetEnv())
             .AddBlobArtifact("blob", "declared-storage", "nobody-declared-this", "x.txt", [1, 2, 3])
-            .RunAsync();
-
-        TimelineRunFailedException failure = Assert.Throws<TimelineRunFailedException>(() => run.EnsureRanToCompletion());
+            .RunAsync());
         Assert.Contains("does not exist in storage account 'declared-storage'", failure.ToString(), StringComparison.Ordinal);
     }
 
@@ -85,7 +83,7 @@ public class DeclaredStructureSmokeTests(DockerAzureSmokeCollectionFixture fixtu
             .WithTimeout(TimeSpan.FromMinutes(2))
             .Build();
 
-        (await timeline.SetupRun().SetEnv(fixture.GetEnv()).RunAsync()).EnsureRanToCompletion();
+        await timeline.SetupRun().SetEnv(fixture.GetEnv()).RunAsync();
     }
 
     [Fact]
@@ -96,12 +94,10 @@ public class DeclaredStructureSmokeTests(DockerAzureSmokeCollectionFixture fixtu
             .SetupArtifact("note")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun()
+        await timeline.SetupRun()
             .SetEnv(fixture.GetEnv())
             .AddSqlDatabaseArtifact("note", "schema-sql", new Note { Text = "written through the definition's context" })
             .RunAsync();
-
-        run.EnsureRanToCompletion();
     }
 
     private static async Task RequireStructureAsync(StorageAccountConfig storage)
@@ -161,7 +157,7 @@ public class DeclaredStructureSmokeTests(DockerAzureSmokeCollectionFixture fixtu
     private static Probe StorageProbe(Func<StorageAccountConfig, Task> check)
         => new(new EnvironmentRequirement(AzureResourceKinds.StorageAccount, "declared-storage"), context => check(context.Configured<StorageAccountConfig>("declared-storage")));
 
-    private sealed class Probe(EnvironmentRequirement requirement, Func<RunContext, Task> check) : Step<EmptyStepResultContext>, IHasEnvironmentRequirements
+    internal sealed class Probe(EnvironmentRequirement requirement, Func<RunContext, Task> check) : Step<EmptyStepResultContext>, IHasEnvironmentRequirements
     {
         public override string Name => "probe";
 

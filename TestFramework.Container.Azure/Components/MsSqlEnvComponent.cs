@@ -50,6 +50,9 @@ internal sealed class MsSqlEnvComponent : DockerAzureEnvComponent
         // creation starts, and it travels in this component's state to the Service Bus emulator that shares it.
         string password = dockerEnvironment.PinnedMsSqlPassword ?? MsSqlContainerFactory.CreateMsSqlPassword();
 
+        // Before the container starts: the names are the run's, and a refusal needs no server.
+        dockerEnvironment.RefuseSharedSchemaOwnership(context);
+
         MsSqlContainer container = MsSqlContainerFactory.Create(
             new MsSqlContainerOptions
             {

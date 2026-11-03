@@ -59,23 +59,23 @@ public class InContainerBuildSmokeTests
                 .WithTimeout(TimeSpan.FromMinutes(5)).Label("live")
             .Build();
 
-        TimelineRun run = await timeline.SetupRun(ConfigInstance.Create().LoadWebConfig().Build())
+        await timeline.SetupRun(ConfigInstance.Create().LoadWebConfig().Build())
             .SetEnv(DockerWebEnvironment.For<SelfBuiltApiDefinition>())
-            .RunAsync();
+            .RunAsync(run =>
+            {
+                run.ApiProbe("live").Select(probe => probe.Success).Should().Be(true);
 
-        run.EnsureRanToCompletion();
-        run.ApiProbe("live").Select(probe => probe.Success).Should().Be(true);
+                ApiComponentState? state = run.EnvironmentContext.GetState<ApiComponentState>(DockerWebEnvironment.ApiComponentId);
+                Assert.NotNull(state);
+                RunningApi api = state!.GetRequiredApi("self-built");
 
-        ApiComponentState? state = run.EnvironmentContext.GetState<ApiComponentState>(DockerWebEnvironment.ApiComponentId);
-        Assert.NotNull(state);
-        RunningApi api = state!.GetRequiredApi("self-built");
+                Assert.Equal(ContainerBuildStrategy.InContainer, api.Plan.Strategy);
+                Assert.StartsWith("mcr.microsoft.com/dotnet/sdk:", api.Plan.SdkImage!, StringComparison.Ordinal);
+                Assert.StartsWith("testframework-self-built:", api.Plan.Image!, StringComparison.Ordinal);
 
-        Assert.Equal(ContainerBuildStrategy.InContainer, api.Plan.Strategy);
-        Assert.StartsWith("mcr.microsoft.com/dotnet/sdk:", api.Plan.SdkImage!, StringComparison.Ordinal);
-        Assert.StartsWith("testframework-self-built:", api.Plan.Image!, StringComparison.Ordinal);
-
-        // The whole point: the packages came from the host's restore, so the build inside the
-        // container never needed a feed or a credential.
-        Assert.NotNull(api.Plan.ContextDirectory);
+                // The whole point: the packages came from the host's restore, so the build inside the
+                // container never needed a feed or a credential.
+                Assert.NotNull(api.Plan.ContextDirectory);
+            });
     }
 }

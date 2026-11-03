@@ -25,14 +25,13 @@ public sealed class CustomInfrastructure : DockerAzureInfrastructureDefinition
 
 internal static class InfrastructureRun
 {
-    public static async Task<TimelineRun> Run(Timeline timeline, ConfigInstance config)
+    public static async Task Run(Timeline timeline, ConfigInstance config)
     {
         #region snippet:infrastructure
-        TimelineRun run = await timeline
+        await timeline
             .SetupRun(config)
             .SetEnv(DockerAzureEnvironment.For<DefaultFunctionApp>().Include<CustomInfrastructure>())
             .RunAsync();
         #endregion
-        return run;
     }
 }

@@ -41,24 +41,21 @@ public class SharedEnvironmentTests
     {
         DockerWebEnvironment shared = DockerWebEnvironment.For<SharedSqlDefinition>();
 
-        async Task<TimelineRun> Run() => await Timeline.Create()
+        Task Run() => Timeline.Create()
             .Trigger(WebExt.Sql.IsLive("main", SqlAlivenessLevel.Reachable)).Label("live")
             .Trigger(new RecordsSqlNetworks()).Label("networks")
             .Build()
             .SetupRun(ConfigInstance.Create().LoadWebConfig().Build())
             .SetEnv(shared)
-            .RunAsync();
+            .RunAsync(run =>
+            {
+                string own = run.EnvironmentContext.GetState<INetwork>(DockerWebEnvironment.NetworkComponentId)!.Name;
+                string joined = run.VariableStore.GetVariable<string>("sql-networks")!;
 
-        TimelineRun[] runs = await Task.WhenAll(Run(), Run());
+                Assert.Contains(own, joined, StringComparison.Ordinal);
+            });
 
-        foreach (TimelineRun run in runs)
-        {
-            run.EnsureRanToCompletion();
-            string own = run.EnvironmentContext.GetState<INetwork>(DockerWebEnvironment.NetworkComponentId)!.Name;
-            string joined = run.VariableStore.GetVariable<string>("sql-networks")!;
-
-            Assert.Contains(own, joined, StringComparison.Ordinal);
-        }
+        await Task.WhenAll(Run(), Run());
     }
 
     /// <summary>Asks Docker, while the run is live, which networks the run's SQL Server container is on.</summary>
