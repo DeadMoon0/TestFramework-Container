@@ -178,7 +178,7 @@ internal sealed class ApiEnvComponent : WebEnvComponentBase
         }
     }
 
-    private IReadOnlyDictionary<string, string> ComposeSettings(RunContext context, DockerApiSpec spec)
+    internal IReadOnlyDictionary<string, string> ComposeSettings(RunContext context, DockerApiSpec spec)
     {
         Dictionary<string, string> settings = new(spec.Settings, StringComparer.OrdinalIgnoreCase);
 
@@ -197,6 +197,14 @@ internal sealed class ApiEnvComponent : WebEnvComponentBase
             StubComponentState stubState = StateOf<StubComponentState>(context, DockerWebEnvironment.StubComponentId);
             foreach (DockerApiStubBinding binding in spec.StubBindings)
                 settings[binding.SettingPath] = stubState.GetRequiredStub(binding.StubIdentifier).NetworkBaseUrl.ToString();
+        }
+
+        // The application's own settings, every key of them: resource values as the network sees them, kept keys as
+        // the file has them, and an address that answers nowhere for a service no test reaches.
+        if (spec.AppConfig is { } appConfig)
+        {
+            foreach ((string key, string value) in appConfig.Render(valueRef => context.Values.Require(valueRef, ResourceVantage.Network)))
+                settings[key] = value;
         }
 
         return settings;

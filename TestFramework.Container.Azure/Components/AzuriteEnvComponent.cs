@@ -57,6 +57,7 @@ internal sealed class AzuriteEnvComponent : DockerAzureEnvComponent
 
             string connectionString = dockerEnvironment.GetEndpointMap().CreateAzuriteConnectionString(container);
             ConnectionStringGuards.EnsureAzurite(connectionString);
+            string networkConnectionString = dockerEnvironment.GetEndpointMap().RewriteStorageForContainer(connectionString);
 
             // Published rather than written back into the Azure package's configuration store. That store holds
             // what a person declared, and a mapped port is not something a person can declare - it is chosen when
@@ -69,6 +70,15 @@ internal sealed class AzuriteEnvComponent : DockerAzureEnvComponent
                     ValueNames.ConnectionString,
                     ResourceVantage.Host,
                     connectionString);
+
+                // And the address a container on the network reaches it by, so an app is handed the emulator's own
+                // answer rather than each reader rewriting the host's.
+                PublishOn(context).Produce(
+                    AzureResourceKinds.StorageAccountKind,
+                    identifier,
+                    ValueNames.ConnectionString,
+                    ResourceVantage.Network,
+                    networkConnectionString);
 
                 (IReadOnlyCollection<string> blobContainers, IReadOnlyCollection<string> tables) = dockerEnvironment.StorageStructureFor(context, identifier);
                 await DeclaredStructureProvisioner.StorageAsync(identifier, connectionString, blobContainers, tables, context.Logger, context.Deadline.Token).ConfigureAwait(false);

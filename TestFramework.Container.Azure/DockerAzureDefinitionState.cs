@@ -14,6 +14,10 @@ internal sealed class DockerAzureDefinitionState
     private readonly HashSet<Type> _definitionTypes = [];
     private readonly Dictionary<Type, DockerAzureDefinitionMetadata> _definitionMetadata = [];
     private readonly Dictionary<string, DockerAzureDefinitionMetadata> _definitionMetadataByIdentity = new(StringComparer.Ordinal);
+
+    // The identifiers a DockerServiceBusEntitiesDefinition declares: one definition type, many identifiers, so they
+    // are kept beside the per-type metadata rather than in it.
+    private readonly List<DockerAzureDefinitionMetadata> _entityMetadata = [];
     private readonly Dictionary<FunctionAppIdentifier, FunctionAppDefinitionDescriptor> _functionAppDescriptors = [];
     public List<DockerFunctionAppRegistration> FunctionApps { get; } = [];
     public ServiceBusTopologySource? ServiceBusTopologySource { get; private set; }
@@ -34,7 +38,7 @@ internal sealed class DockerAzureDefinitionState
     /// <summary>
     /// Every definition the environment holds, those added as dependencies included.
     /// </summary>
-    public IEnumerable<DockerAzureDefinition> Definitions => _definitionMetadata.Values.Select(metadata => metadata.Definition);
+    public IEnumerable<DockerAzureDefinition> Definitions => _definitionMetadata.Values.Concat(_entityMetadata).Select(metadata => metadata.Definition);
 
     public void AddDefinition(DockerAzureDefinition definition)
     {
@@ -43,6 +47,7 @@ internal sealed class DockerAzureDefinitionState
             return;
 
         RefuseStructureNobodyCouldCreate(definition);
+        RefuseIdentifierAnEntityDeclares(definition);
         _definitionTypes.Add(definitionType);
 
         DockerAzureDefinitionMetadata metadata = new(
@@ -76,6 +81,12 @@ internal sealed class DockerAzureDefinitionState
             case DockerCosmosDbDefinition:
                 break;
             case DockerSqlDatabaseDefinition:
+                break;
+            case DockerServiceBusEntitiesDefinition entities:
+                if (entities.GetTopologySource() is { } entitiesTopologySource)
+                    SetServiceBusTopologySource(entitiesTopologySource);
+                foreach (DockerServiceBusDefinition entity in entities.DeclaredEntities())
+                    AddEntity(entity, definitionType);
                 break;
             case DockerServiceBusDefinition serviceBus:
                 if (serviceBus.GetTopologySource() is { } serviceBusTopologySource)
@@ -139,6 +150,45 @@ internal sealed class DockerAzureDefinitionState
         static IEnumerable<(DockerSqlDatabaseDefinition Definition, string DatabaseName)> DeclaredSchemaOwner(DockerSqlDatabaseDefinition definition)
             => definition.OwnsSchema && definition.TryCreateDefaultConfig(out SqlDatabaseConfig config) ? [(definition, config.DatabaseName)] : [];
     }
+
+    /// <summary>
+    /// Serves one entity of a <see cref="DockerServiceBusEntitiesDefinition"/> as its identifier, the way a
+    /// <see cref="DockerServiceBusDefinition"/> of its own would be served.
+    /// </summary>
+    private void AddEntity(DockerServiceBusDefinition entity, Type ownerType)
+    {
+        string identity = ResolveRealizedIdentity(entity);
+        if (_definitionMetadataByIdentity.TryGetValue(identity, out DockerAzureDefinitionMetadata? existing))
+            throw IdentifierDeclaredTwice(entity.Identifier, ownerType, existing);
+
+        DockerAzureDefinitionMetadata metadata = new(entity, ownerType, identity, [], [], []);
+        _entityMetadata.Add(metadata);
+        _definitionMetadataByIdentity[identity] = metadata;
+
+        if (entity.TryCreateDefaultConfig(out ServiceBusConfig config))
+            AddServiceBusEndpoint($"{ownerType.Name} ('{entity.Identifier}')", config);
+    }
+
+    /// <summary>
+    /// Refuses a Service Bus definition whose identifier an entities definition already serves.
+    /// </summary>
+    /// <remarks>
+    /// Two declarations of one identifier would leave the run with whichever came last, naming an entity the other
+    /// one's author never meant.
+    /// </remarks>
+    private void RefuseIdentifierAnEntityDeclares(DockerAzureDefinition definition)
+    {
+        if (definition is DockerServiceBusDefinition serviceBus
+            && _definitionMetadataByIdentity.TryGetValue(ResolveRealizedIdentity(serviceBus), out DockerAzureDefinitionMetadata? existing)
+            && _entityMetadata.Contains(existing))
+            throw IdentifierDeclaredTwice(serviceBus.Identifier, definition.GetType(), existing);
+    }
+
+    private static FrameworkConfigurationException IdentifierDeclaredTwice(string identifier, Type declaring, DockerAzureDefinitionMetadata existing)
+        => new($"Service Bus identifier '{identifier}' is declared by {declaring.Name} and by {existing.DefinitionType.Name}.")
+        {
+            RecoverySteps = ["One identifier is one entity, declared once: remove one of the two declarations, or give one of them another identifier."],
+        };
 
     private void AddDependencyDefinition(Type dependencyType, Type ownerType)
     {
@@ -235,7 +285,7 @@ internal sealed class DockerAzureDefinitionState
     /// <returns>The record type, the identifier it belongs to, and the record.</returns>
     public IEnumerable<(Type ConfigType, string Identifier, object Config)> DefaultConfigs()
     {
-        foreach (DockerAzureDefinitionMetadata metadata in _definitionMetadata.Values)
+        foreach (DockerAzureDefinitionMetadata metadata in _definitionMetadata.Values.Concat(_entityMetadata))
         {
             switch (metadata.Definition)
             {

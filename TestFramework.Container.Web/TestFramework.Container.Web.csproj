@@ -5,7 +5,7 @@
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<IsTestProject>false</IsTestProject>
 		<Title>TestFramework.Container.Web</Title>
-		<Version>0.6.0</Version>
+		<Version>0.7.0</Version>
 		<Authors>DeadMoon0</Authors>
 		<Product>TestFramework</Product>
 		<Description>Docker-backed environment providers for TestFramework.Web timelines: builds and runs the application under test, starts the SQL Server behind it and the stubbed dependencies in front of it, and publishes every address into the running timeline.</Description>
@@ -17,7 +17,7 @@
 		<PackageTags>Test;UnitTest;IntegrationTest;Framework;Timeline;Docker;Web;Sql;SqlServer</PackageTags>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<Copyright>Copyright (c) DeadMoon0 2026</Copyright>
-		<PackageReleaseNotes>BREAKING - needs TestFramework.Core 0.7.0, TestFramework.Config 0.4.0 and TestFramework.Web 0.6.0; optional parameters became overloads, and DockerWebEnvironment.SqlPassword is gone - each SQL Server container generates its own login unless UseSqlPassword pins one. New: DockerWebHostedCollectionFixture starts the network and SQL Server once per collection, and each later run applies the databases' reset modes.</PackageReleaseNotes>
+		<PackageReleaseNotes>Needs TestFramework.Core 0.8.0. New: DockerApiBuilder.UseAppConfig&lt;TMap&gt;(AppSettings) hands an application every key of its own settings file from the environment, as an AppConfigMap describes it once for the solution.</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -42,7 +42,7 @@
 		<PackageReference Include="Testcontainers" Version="4.11.0" />
 		<PackageReference Include="Testcontainers.MsSql" Version="4.11.0" />
 		<PackageReference Include="TestFramework.Config" Version="0.4.0" />
-		<PackageReference Include="TestFramework.Core" Version="0.7.2" />
+		<PackageReference Include="TestFramework.Core" Version="0.8.0" />
 		<PackageReference Include="TestFramework.Web" Version="0.6.0" />
 	</ItemGroup>
 

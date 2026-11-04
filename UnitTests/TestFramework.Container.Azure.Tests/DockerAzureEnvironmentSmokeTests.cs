@@ -111,7 +111,10 @@ public class DockerAzureEnvironmentSmokeTests
             builder
                 .UseStorageAccount<SmokeStorageDefinition>(new FunctionAppStorageAccountBinding { TableNameSettingName = "StorageTableName" })
                 .UseCosmosDb<SmokeCosmosDefinition>()
-                .UseServiceBusReply<SmokeServiceBusDefinition>(d => d.Reply);
+                .UseServiceBusReply<SmokeServiceBusDefinition>(d => d.Reply)
+
+                // The app's own settings beside the bindings, onto resources only the map names.
+                .UseAppConfig<AppConfigFunctionAppTests.OrdersAppMap>(AppConfigFunctionAppTests.OrdersAppSettings);
         }
     }
 

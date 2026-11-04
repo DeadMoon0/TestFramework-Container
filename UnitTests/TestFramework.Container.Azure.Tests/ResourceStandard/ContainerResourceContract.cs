@@ -36,6 +36,15 @@ internal static class ContainerResourceContract
         "A compute resource is reached over HTTP; its address is an app setting the test owns, not connection data to bind.";
 
     /// <summary>
+    /// <c>Use</c> verbs of <see cref="TestFramework.Container.Azure.DockerFunctionAppBuilder"/> that bind no single
+    /// kind, and why that is not a gap.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> NotKindBindings { get; } = new Dictionary<string, string>
+    {
+        ["UseAppConfig"] = "maps the app's own settings file onto resources of any kind, by identifier; each resource it names is still held to this contract by the kind's definition.",
+    };
+
+    /// <summary>
     /// Definition members that describe the container rather than the resource's configuration, so no
     /// configuration property mirrors them.
     /// </summary>

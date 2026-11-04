@@ -78,6 +78,7 @@ internal sealed class ServiceBusEnvComponent : DockerAzureEnvComponent
 
             string connectionString = container.GetConnectionString();
             ConnectionStringGuards.EnsureServiceBus(connectionString);
+            string networkConnectionString = dockerEnvironment.GetEndpointMap().RewriteServiceBusForContainer(connectionString);
 
             ServiceBusAdministrationClient administrationClient = new(container.GetHttpConnectionString());
             await administrationClient.GetNamespacePropertiesAsync(context.Deadline.Token).ConfigureAwait(false);
@@ -93,6 +94,15 @@ internal sealed class ServiceBusEnvComponent : DockerAzureEnvComponent
                     ValueNames.ConnectionString,
                     ResourceVantage.Host,
                     connectionString);
+
+                // And the address a container on the network reaches it by, so an app is handed the emulator's own
+                // answer rather than each reader rewriting the host's.
+                PublishOn(context).Produce(
+                    AzureResourceKinds.ServiceBusKind,
+                    identifier,
+                    ValueNames.ConnectionString,
+                    ResourceVantage.Network,
+                    networkConnectionString);
             }
 
             return new ServiceBusRuntimeState(container, materializedTopology.IsTemporary ? materializedTopology.ConfigPath : null);

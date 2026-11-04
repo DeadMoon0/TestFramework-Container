@@ -56,13 +56,13 @@ public sealed partial class DockerAzureEnvironment
 
         IReadOnlyCollection<ComponentContractBinding> contractBindings = _definitionState.ValidateAndBindContracts(DockerAzureContractMatcher.IsMatch);
         HashSet<EnvComponentIdentifier> resolved = [.. base.ResolveComponents(artifacts, requirements)];
-        CaptureActivatedDefinitionUsage(_definitionState.ExpandActivatedDefinitions(
-            UsedFunctionAppIdentifiers.Select(x => new FunctionAppIdentifier(x)),
-            UsedStorageAccountIdentifiers.Select(x => new StorageAccountIdentifier(x)),
-            UsedCosmosDbIdentifiers.Select(x => new CosmosDbIdentifier(x)),
-            UsedSqlDatabaseIdentifiers.Select(x => new SqlDatabaseIdentifier(x)),
-            UsedServiceBusIdentifiers.Select(x => new ServiceBusIdentifier(x)),
-            contractBindings));
+        CaptureActivatedDefinitionUsage(contractBindings);
+
+        // A Function App's own settings name resources by identifier rather than by definition type, so they are
+        // added once the Function Apps in use are known - and what they activate may in turn activate more.
+        EnsureAppConfigIsServed();
+        while (CaptureAppConfigUsage())
+            CaptureActivatedDefinitionUsage(contractBindings);
 
         if (UsedFunctionAppIdentifiers.Count > 0)
             resolved.Add(FunctionAppComponentId);
@@ -279,6 +279,15 @@ public sealed partial class DockerAzureEnvironment
     {
         return $"{binding.ConsumerIdentity} <= {binding.ProviderIdentity} ({binding.Requirement.GetType().Name})";
     }
+
+    private void CaptureActivatedDefinitionUsage(IReadOnlyCollection<ComponentContractBinding> contractBindings)
+        => CaptureActivatedDefinitionUsage(_definitionState.ExpandActivatedDefinitions(
+            UsedFunctionAppIdentifiers.Select(x => new FunctionAppIdentifier(x)),
+            UsedStorageAccountIdentifiers.Select(x => new StorageAccountIdentifier(x)),
+            UsedCosmosDbIdentifiers.Select(x => new CosmosDbIdentifier(x)),
+            UsedSqlDatabaseIdentifiers.Select(x => new SqlDatabaseIdentifier(x)),
+            UsedServiceBusIdentifiers.Select(x => new ServiceBusIdentifier(x)),
+            contractBindings));
 
     private void ValidateFunctionAppRegistrations()
     {

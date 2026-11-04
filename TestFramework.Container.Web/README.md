@@ -217,6 +217,44 @@ RunningApi api = state.GetRequiredApi("orders");
 
 `WithEnvironmentVariable(...)` remains for the values that really are environment variables.
 
+### Mapping the application's own settings
+
+`WithSetting`, `UseSql` and `UseStub` name each setting by hand. An application that ships a settings file already
+says which settings it has, so the solution describes that layout once, as an `AppConfigMap` (TestFramework.Core),
+and the application is handed every key of the file from the environment:
+
+<!-- snippet: api-app-config -->
+```csharp
+// Written once for the solution: which keys of the application's settings carry which resource.
+internal sealed class OrdersApiMap : AppConfigMap
+{
+    protected override void Map(AppConfigMapBuilder map) => map
+        .Value("ConnectionStrings:Sales", _ => AppConfigTarget.Of(WebResourceKinds.SqlKind, ValueNames.ConnectionString, "sales"))
+        .Value("Services:Payments:BaseUrl", _ => AppConfigTarget.Of(WebResourceKinds.StubKind, ValueNames.BaseUrl, "payments"))
+        .Unreachable("Services:Pricing:BaseUrl")
+        .Keep("Features:{feature}", "Logging:LogLevel:{category}");
+}
+
+internal sealed class MappedOrdersApiDefinition : DockerApiDefinition
+{
+    public override ApiIdentifier Identifier => "orders";
+
+    public override ContainerSource Source =>
+        ContainerSource.Project("../Orders.Api/Orders.Api.csproj").WithTargetFramework("net10.0");
+
+    protected override void Configure(DockerApiBuilder builder) => builder
+        .WithHealthPath("/health")
+        .UseAppConfig<OrdersApiMap>(AppSettings.FromFile("../Orders.Api/appsettings.json"));
+}
+```
+
+Every key lands in the generated settings file: a database's or stub's address as a container on the network reaches
+it, kept keys as the file has them, and `http://unreachable.invalid/` for every key marked unreachable. A key the map
+does not account for refuses the definition; a key also written by `WithSetting`, `WithEnvironmentVariable`, `UseSql`
+or `UseStub` is refused (`:` and `__` alike), as is a second map; and a database or stub no included definition
+declares, or another application's address, is refused while the run is planned. For an application without a
+settings file, the per-setting calls remain.
+
 ### Applications are never reused
 
 A database is worth keeping warm across runs; an application is not. A reused container would go on

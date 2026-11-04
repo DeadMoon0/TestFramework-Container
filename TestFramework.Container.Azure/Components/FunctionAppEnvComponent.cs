@@ -331,8 +331,8 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
     /// Asked of the run rather than of the configuration store. These are peer containers that started in
     /// this same setup, on ports the operating system chose, and a store holds what a person declared - so
     /// reading the store here is how a host used to be handed a default port and a blank connection string.
-    /// The rewrite that follows each value is separate and still needed: a coordinate the test process can
-    /// reach is not one this container can, and the endpoint map is what knows the difference.
+    /// Every address is asked for from the network's viewpoint: a coordinate the test process can reach is not
+    /// one this container can, and each emulator publishes both.
     /// </remarks>
     private static Dictionary<string, string> BuildAppSettings(DockerAzureEnvironment dockerEnvironment, RunContext context, FunctionAppDefinitionDescriptor descriptor, ScopedLogger? logger = null)
     {
@@ -345,7 +345,7 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
 
         foreach (FunctionAppResourceBinding binding in descriptor.ResourceBindings)
         {
-            IReadOnlyDictionary<FunctionAppSetting, string?> values = BindingValues(binding, dockerEnvironment, context);
+            IReadOnlyDictionary<FunctionAppSetting, string?> values = BindingValues(binding, context);
             foreach ((FunctionAppSetting setting, string settingName) in binding.SettingNames)
             {
                 if (values.TryGetValue(setting, out string? value) && !string.IsNullOrWhiteSpace(value))
@@ -358,18 +358,29 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
                 settings[settingName] = value;
         }
 
+        // The app's own settings, every key of them: resource values from inside the network, declared units by
+        // name, kept keys as the file has them. Written in the '__' form an environment variable can carry.
+        if (descriptor.AppConfig is { } appConfig)
+        {
+            foreach ((string key, string value) in appConfig.Render(valueRef => context.Values.Require(valueRef, ResourceVantage.Network)))
+                settings[key.Replace(":", "__", StringComparison.Ordinal)] = value;
+        }
+
         return settings;
     }
 
     /// <summary>What one bound resource can hand the app, each value as the container sees it.</summary>
-    private static IReadOnlyDictionary<FunctionAppSetting, string?> BindingValues(FunctionAppResourceBinding binding, DockerAzureEnvironment dockerEnvironment, RunContext context)
+    /// <remarks>
+    /// Every address is the one its emulator published for the network, so nothing here parses a connection string
+    /// and patches it: the component that started the container is the one that knows where it answers.
+    /// </remarks>
+    private static IReadOnlyDictionary<FunctionAppSetting, string?> BindingValues(FunctionAppResourceBinding binding, RunContext context)
     {
-        DockerEndpointMap endpoints = dockerEnvironment.GetEndpointMap();
         switch (binding.Kind)
         {
             case FunctionAppResourceBindingKind.StorageAccount:
                 StorageAccountConfig storage = context.Configured<StorageAccountConfig>(binding.ResourceIdentifier);
-                string storageConnection = endpoints.RewriteStorageForContainer(storage.ConnectionString);
+                string storageConnection = NetworkConnection(context, AzureResourceKinds.StorageAccount, binding.ResourceIdentifier);
                 return new Dictionary<FunctionAppSetting, string?>
                 {
                     [FunctionAppSetting.Connection] = storageConnection,
@@ -381,25 +392,21 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
                 CosmosDbConfig cosmos = context.Configured<CosmosDbConfig>(binding.ResourceIdentifier);
                 return new Dictionary<FunctionAppSetting, string?>
                 {
-                    [FunctionAppSetting.Connection] = endpoints.RewriteCosmosForContainer(cosmos.ConnectionString),
+                    [FunctionAppSetting.Connection] = NetworkConnection(context, AzureResourceKinds.CosmosDb, binding.ResourceIdentifier),
                     [FunctionAppSetting.DatabaseName] = cosmos.DatabaseName,
                     [FunctionAppSetting.ContainerName] = cosmos.ContainerName,
                 };
             case FunctionAppResourceBindingKind.SqlDatabase:
-                // Published from the network's viewpoint by the SQL component itself, so nothing is parsed and patched.
                 return new Dictionary<FunctionAppSetting, string?>
                 {
-                    [FunctionAppSetting.Connection] = context.Values.Require(
-                        ValueRef.For(AzureResourceKinds.SqlDatabase, binding.ResourceIdentifier, ValueNames.ConnectionString),
-                        ResourceVantage.Network),
+                    [FunctionAppSetting.Connection] = NetworkConnection(context, AzureResourceKinds.SqlDatabase, binding.ResourceIdentifier),
                     [FunctionAppSetting.DatabaseName] = context.Configured<SqlDatabaseConfig>(binding.ResourceIdentifier).DatabaseName,
                 };
             case FunctionAppResourceBindingKind.ServiceBusTrigger:
             case FunctionAppResourceBindingKind.ServiceBusReply:
-                ServiceBusConfig bus = context.Configured<ServiceBusConfig>(binding.ResourceIdentifier);
                 return new Dictionary<FunctionAppSetting, string?>
                 {
-                    [FunctionAppSetting.Connection] = endpoints.RewriteServiceBusForContainer(bus.ConnectionString),
+                    [FunctionAppSetting.Connection] = NetworkConnection(context, AzureResourceKinds.ServiceBus, binding.ResourceIdentifier),
                     [FunctionAppSetting.EntityName] = binding.ServiceBusEndpoint?.EntityName,
                     [FunctionAppSetting.SubscriptionName] = binding.ServiceBusEndpoint?.SubscriptionName,
                 };
@@ -408,4 +415,6 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
         }
     }
 
+    private static string NetworkConnection(RunContext context, string kind, string identifier)
+        => context.Values.Require(ValueRef.For(kind, identifier, ValueNames.ConnectionString), ResourceVantage.Network);
 }

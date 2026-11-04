@@ -264,64 +264,6 @@ public class DockerAzureEnvironmentTests
         Assert.Equal(Path.Combine("TestTopology", "servicebus.json"), topologyPath);
     }
 
-    [Fact]
-    public void FunctionAppEnvComponent_BuildsAppSettingsFromDefinitionResourceBindings()
-    {
-        DockerAzureEnvironment environment = DockerAzureEnvironment.For<TestFunctionAppDefinition>();
-
-        object descriptor = typeof(DockerAzureEnvironment)
-            .GetMethod("GetRequiredFunctionAppDescriptor", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(environment, [new FunctionAppIdentifier("func")])!;
-
-        // Declared the way a person declares a resource - as configuration - rather than by registering a
-        // store. A store is not a channel any more: what a run knows about a resource is its resource values,
-        // and those are what BuildAppSettings reads through.
-        using ServiceProvider serviceProvider = ConfigInstance.Create()
-            .LoadAzureConfig()
-            .OverrideConfig(new Dictionary<string, string?>
-            {
-                ["StorageAccount:storage:ConnectionString"] = "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=key=;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;QueueEndpoint=http://127.0.0.1:10001/devstoreaccount1;TableEndpoint=http://127.0.0.1:10002/devstoreaccount1;",
-                ["StorageAccount:storage:BlobContainerName"] = "blob-container",
-                ["StorageAccount:storage:TableName"] = "table-container",
-                ["CosmosDb:cosmos:ConnectionString"] = "AccountEndpoint=https://localhost:8081/;AccountKey=key=;",
-                ["CosmosDb:cosmos:DatabaseName"] = "test-db",
-                ["CosmosDb:cosmos:ContainerName"] = "test-container",
-                ["ServiceBus:bus:ConnectionString"] = "Endpoint=sb://localhost/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=key=;",
-                ["ServiceBus:bus:RequiresSession"] = "false",
-                ["SqlDatabase:sql:ConnectionString"] = "Server=mssql,1433;Database=orders;User Id=sa;Password=pw;TrustServerCertificate=True",
-                ["SqlDatabase:sql:DatabaseName"] = "orders",
-            })
-            .BuildServiceProvider();
-
-        Dictionary<string, string> settings = (Dictionary<string, string>)typeof(DockerAzureEnvironment).Assembly
-            .GetType("TestFramework.Container.Azure.Components.FunctionAppEnvComponent")!
-            .GetMethod("BuildAppSettings", BindingFlags.Static | BindingFlags.NonPublic)!
-            // A detached context: the declared entries above are the whole point of this case, and a context
-            // with no run resolves them straight through. A real run publishes over them.
-            .Invoke(null, [environment, RunContext.Detached(serviceProvider), descriptor, null])!;
-
-        Assert.Contains(DockerAzureEnvironment.AzuriteNetworkAlias, settings["StorageAccountConnectionString"]);
-        Assert.Equal(settings["StorageAccountConnectionString"], settings["AzureWebJobsStorage"]);
-        Assert.DoesNotContain("accountkey=\"", settings["StorageAccountConnectionString"], StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("table-container", settings["StorageTableName"]);
-        Assert.Equal("blob-container", settings["StorageBlobContainerName"]);
-        Assert.Contains(DockerAzureEnvironment.CosmosDbNetworkAlias, settings["CosmosDbConnectionString"]);
-        Assert.DoesNotContain("accountkey=\"", settings["CosmosDbConnectionString"], StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("test-db", settings["CosmosDatabaseName"]);
-        Assert.Equal("test-container", settings["CosmosContainerName"]);
-        Assert.Contains($"endpoint=sb://{DockerAzureEnvironment.ServiceBusNetworkAlias}/", settings["ServiceBusTriggerConnection"], StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("processing-topic", settings["ServiceBusTriggerTopicName"]);
-        Assert.Equal("processing-subscription", settings["ServiceBusTriggerSubscriptionName"]);
-        Assert.Contains($"endpoint=sb://{DockerAzureEnvironment.ServiceBusNetworkAlias}/", settings["ServiceBusReplyConnectionString"], StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("processing-topic", settings["ServiceBusReplyTopicName"]);
-        Assert.Equal("Server=mssql,1433;Database=orders;User Id=sa;Password=pw;TrustServerCertificate=True", settings["SqlConnectionString"]);
-        Assert.Equal("orders", settings["SqlDatabaseName"]);
-        Assert.DoesNotContain(FunctionAppResourceSettingNames.StorageIdentifier, settings.Keys);
-        Assert.DoesNotContain(FunctionAppResourceSettingNames.CosmosIdentifier, settings.Keys);
-        Assert.DoesNotContain(FunctionAppResourceSettingNames.ServiceBusTriggerIdentifier, settings.Keys);
-        Assert.DoesNotContain(FunctionAppResourceSettingNames.ServiceBusReplyIdentifier, settings.Keys);
-    }
-
     /// <summary>
     /// A Function App nobody wrote a configuration entry for is declared by its definition.
     /// </summary>

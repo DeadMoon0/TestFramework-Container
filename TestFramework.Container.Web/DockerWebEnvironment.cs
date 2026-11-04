@@ -431,7 +431,72 @@ public sealed class DockerWebEnvironment : EnvironmentProviderBase, IResourceNod
 
             EnsureBound(api, databases, [.. spec.SqlBindings.Select(binding => binding.SqlIdentifier.Identifier)], "SQL", nameof(DockerSqlDefinition), "a database");
             EnsureBound(api, stubs, [.. spec.StubBindings.Select(binding => binding.StubIdentifier.Identifier)], "stub", nameof(StubDefinition), "a stub");
+
+            if (spec.AppConfig is { } appConfig)
+                EnsureAppConfigIsServed(api, appConfig, databases, stubs);
         }
+    }
+
+    /// <summary>
+    /// Refuses an application whose own settings name a resource this environment does not serve it.
+    /// </summary>
+    /// <remarks>
+    /// A database or a stub has to be declared here: a configuration entry naming it would point the application at
+    /// whatever the entry says, which for a test is exactly the production address the map exists to keep out.
+    /// Another application or a site is refused outright - all applications start together, so none is handed the
+    /// address of another.
+    /// </remarks>
+    private static void EnsureAppConfigIsServed(DockerApiDefinition api, AppConfigBinding appConfig, HashSet<string> databases, HashSet<string> stubs)
+    {
+        foreach (AppConfigTarget target in appConfig.Targets)
+        {
+            HashSet<string>? declared = target.Kind.Name switch
+            {
+                WebResourceKinds.Sql => databases,
+                WebResourceKinds.Stub => stubs,
+                _ => null,
+            };
+
+            string keys = string.Join(", ", KeysCarrying(appConfig, target.Ref).Select(key => $"'{key}'"));
+
+            if (declared is null)
+            {
+                throw new FrameworkConfigurationException($"'{api.GetType().Name}': {appConfig.MapName} ('{appConfig.Settings.Source}') routes {keys} to {target.Kind.Name} '{target.Identifier}', which this environment does not serve an application.")
+                {
+                    RecoverySteps = ["Route the key to a declared database or stub, or mark it Unreachable(...) in the map so the application gets an address that answers nowhere."],
+                };
+            }
+
+            if (!declared.Contains(target.Identifier))
+            {
+                throw new FrameworkConfigurationException($"'{api.GetType().Name}': {appConfig.MapName} ('{appConfig.Settings.Source}') routes {keys} to {target.Kind.Name} '{target.Identifier}', which no included definition declares.")
+                {
+                    RecoverySteps = [$"Include the definition that declares {target.Kind.Name} '{target.Identifier}', or route the key to one that is declared."],
+                    AvailableOptions = [.. declared.Order(StringComparer.Ordinal)],
+                };
+            }
+        }
+
+        if (appConfig.Units.FirstOrDefault() is { } unit)
+        {
+            throw new FrameworkConfigurationException($"'{api.GetType().Name}': {appConfig.MapName} ('{appConfig.Settings.Source}') names the {unit.UnitKind} '{unit.Name}' of {unit.Kind.Name} '{unit.Identifier}', and this environment declares no units.")
+            {
+                RecoverySteps = ["Keep(...) the key in the map, or route it to a value of a declared database or stub."],
+            };
+        }
+    }
+
+    /// <summary>
+    /// The keys of the application's settings that carry one value, read off the binding by rendering it with a
+    /// marker - the binding names its keys only through what it renders.
+    /// </summary>
+    private static IEnumerable<string> KeysCarrying(AppConfigBinding appConfig, ValueRef valueRef)
+    {
+        string marker = $"\u0001{Guid.NewGuid():N}";
+        return appConfig.Render(candidate => candidate == valueRef ? marker : string.Empty)
+            .Where(pair => pair.Value == marker)
+            .Select(pair => pair.Key)
+            .Order(StringComparer.OrdinalIgnoreCase);
     }
 
     private static void EnsureBound(

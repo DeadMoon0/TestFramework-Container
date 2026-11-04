@@ -217,6 +217,88 @@ the definition, fixed per identifier unless overridden - and publishes them to t
 therefore answers the run's calls, and a key in a configuration entry cannot drift from the one the host holds:
 the published value takes precedence.
 
+## The App's Own Settings
+
+The `Use{Kind}` bindings name each setting by hand. An app that ships a settings file already says which settings
+it has - `ServiceBus:Entities:OrdersOut:EntityPath`, `Storage:InvoiceContainer` - so the solution describes that
+layout once, as an `AppConfigMap` (TestFramework.Core; the Azure patterns come from `AzureAppConfig` in
+TestFramework.Azure), and the Function App is handed every key of the file from the environment:
+
+<!-- snippet: app-config-map -->
+```csharp
+// Written once for the solution: which keys of the app's settings carry which resource.
+public sealed class OrdersAppMap : AppConfigMap
+{
+    protected override void Map(AppConfigMapBuilder map) => map
+        .ServiceBusConnection("ServiceBus:ConnectionString", _ => "orders-out")
+        .ServiceBusEntityPath("ServiceBus:Entities:{entity}:EntityPath", match => match["entity"] switch
+        {
+            "Errors" => AzureServiceBusEntity.Queue("orders-errors"),
+            "BillingIn" => AzureServiceBusEntity.Topic("billing-in"),
+            _ => AzureServiceBusEntity.Topic("orders-out"),
+        })
+        .ServiceBusSubscriptionName("ServiceBus:Entities:{entity}:Subscription", _ => "billing-in")
+        .BlobConnection("Storage:ConnectionString", _ => "orders-storage")
+        .BlobContainerName("Storage:InvoiceContainer", _ => ("orders-storage", "invoices"))
+        .Unreachable("Pricing:BaseUrl")
+        .Keep("Features:{feature}", "FUNCTIONS_WORKER_RUNTIME");
+}
+```
+
+An app usually names many Service Bus entities, and one Service Bus identifier is one entity. A
+`DockerServiceBusEntitiesDefinition` declares several identifiers at once, each served exactly like a
+`DockerServiceBusDefinition` of its own - its queue, topic or subscription declared to the run, the emulator's
+connection string published for the test and for the network - and each checked against the combined topology
+while the run is planned:
+
+<!-- snippet: app-config-entities -->
+```csharp
+// One identifier per entity, declared in one place with the topology that creates them.
+public sealed class OrdersBusEntities : DockerServiceBusEntitiesDefinition
+{
+    protected override void ConfigureEntities(DockerServiceBusEntitiesBuilder entities) => entities
+        .Topic("orders-out", "orders-out")
+        .Subscription("billing-in", "orders-out", "billing")
+        .Queue("orders-errors", "orders-errors");
+
+    protected override void ConfigureServiceBusTopology(DockerServiceBusTopologyBuilder builder) => builder
+        .AddNamespace("sbemulatorns", ns => ns
+            .AddTopic("orders-out", topic => topic.AddSubscription("billing"))
+            .AddQueue("orders-errors"));
+}
+```
+
+<!-- snippet: app-config-use -->
+```csharp
+public sealed class OrdersFunctionApp : DockerFunctionAppDefinition
+{
+    public override FunctionAppIdentifier Identifier => "orders";
+
+    public override ContainerSource Source => ContainerSource.Project("../Orders/Orders.csproj").BuiltOnHost();
+
+    // The app's own settings file, read where the app keeps it; every key reaches the container from the environment.
+    protected override void Configure(DockerFunctionAppBuilder builder)
+        => builder.UseAppConfig<OrdersAppMap>(AppSettings.FromFile("../Orders/local.settings.json"));
+}
+```
+
+At container start every key is written as an app setting in its `__` form: resource values as a container on the
+network reaches them, units by the name their storage definition declares, kept keys as the file has them, and
+`http://unreachable.invalid/` for every key marked unreachable. The resources the map names are started before the app.
+
+Refused, and when:
+
+- a key the map does not account for, a key two patterns claim, a pattern that matches nothing - when the definition
+  is included, so a setting the app adds later stops the run instead of reaching the container with its production value;
+- a key the map writes that a `Use{Kind}` binding or `WithAppSetting` also writes (compared without regard to case,
+  `:` and `__` alike), in whichever order they are declared, and a second `UseAppConfig` on one app;
+- a resource no definition of the environment declares, a blob container or table the storage definition does not
+  declare, a queue path routed to an identifier declared as a topic (or the reverse), and another app's address -
+  while the run is planned, naming the map, the keys and the identifier.
+
+A key the Functions host itself is started with, such as `FUNCTIONS_WORKER_RUNTIME`, keeps the host's value. For an
+app without a settings file, the `Use{Kind}` bindings remain.
+
 ## Contracts And Explicit Reuse
 
 Contracts are the preferred mechanism when a consumer should bind to one compatible provider rather than to "whatever happened to be included".

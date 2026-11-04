@@ -55,7 +55,12 @@ public sealed class DockerAzureSmokeState : IDockerAzureHostedFixtureState
             // Declared structure, also outside the persistent requirements: the environment creates it all the same.
             .Include<DeclaredStructureSmokeTests.DeclaredStorageDefinition>()
             .Include<DeclaredStructureSmokeTests.PartitionedCosmosDefinition>()
-            .Include<DeclaredStructureSmokeTests.SchemaSqlDefinition>();
+            .Include<DeclaredStructureSmokeTests.SchemaSqlDefinition>()
+
+            // What the func app's settings map names: storage with a declared container, and three Service Bus
+            // identifiers declared by one definition.
+            .Include<AppConfigFunctionAppTests.OrdersStorageDefinition>()
+            .Include<AppConfigFunctionAppTests.OrdersBusEntities>();
     }
 
     public ConfigInstance CreatePersistentConfig()

@@ -63,7 +63,8 @@ public class ContainerResourceStandardTests(ITestOutputHelper output)
                 yield return $"{kind}: DockerFunctionAppBuilder.Use{kind.Stem}<T> is missing";
         }
 
-        foreach (MethodInfo use in uses.Where(method => !ContainerResourceContract.Kinds.Any(kind => kind.Bindable && method.Name.StartsWith($"Use{kind.Stem}", StringComparison.Ordinal))))
+        foreach (MethodInfo use in uses.Where(method => !ContainerResourceContract.NotKindBindings.ContainsKey(method.Name)
+            && !ContainerResourceContract.Kinds.Any(kind => kind.Bindable && method.Name.StartsWith($"Use{kind.Stem}", StringComparison.Ordinal))))
             yield return $"DockerFunctionAppBuilder.{use.Name} binds no kind of the contract";
     }
 

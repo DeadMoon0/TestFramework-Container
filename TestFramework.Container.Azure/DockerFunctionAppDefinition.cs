@@ -113,6 +113,9 @@ public abstract class DockerFunctionAppDefinition : DockerAzureDefinition
                     registrationBuilder.WithAppSetting(key, value);
             });
 
-        return new FunctionAppDefinitionDescriptor(GetType(), registration, builder.ServiceBusTopologySources, builder.Dependencies, builder.ResourceBindings);
+        return new FunctionAppDefinitionDescriptor(GetType(), registration, builder.ServiceBusTopologySources, builder.Dependencies, builder.ResourceBindings)
+        {
+            AppConfig = builder.AppConfig,
+        };
     }
 }

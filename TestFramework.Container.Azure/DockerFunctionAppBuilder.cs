@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using TestFramework.Core.Environment;
+using TestFramework.Core.Environment.Graph;
 using TestFramework.Core.Exceptions;
 
 namespace TestFramework.Container.Azure;
@@ -13,7 +14,9 @@ namespace TestFramework.Container.Azure;
 /// <remarks>
 /// Several resources of one kind can be bound, each under its own setting names. Every app setting has one writer:
 /// two bindings that would write different values into one setting are refused when they are declared, and so is
-/// <see cref="WithAppSetting"/> on a setting a binding writes.
+/// <see cref="WithAppSetting"/> on a setting a binding writes, and a key of the app's own settings
+/// (<see cref="UseAppConfig{TMap}"/>) that a binding or <see cref="WithAppSetting"/> also writes - in whichever order
+/// they are declared.
 /// </remarks>
 public sealed class DockerFunctionAppBuilder
 {
@@ -23,6 +26,64 @@ public sealed class DockerFunctionAppBuilder
     internal List<ServiceBusTopologySource> ServiceBusTopologySources { get; } = [];
     internal List<FunctionAppResourceBinding> ResourceBindings { get; } = [];
     internal IReadOnlyCollection<ComponentDependency> Dependencies => _dependencies.Values;
+
+    /// <summary>The app's own settings, mapped to the environment's resources, when <see cref="UseAppConfig{TMap}"/> declared them.</summary>
+    internal AppConfigBinding? AppConfig { get; private set; }
+
+    /// <summary>
+    /// Hands the Function App every one of its own settings, as its settings file lays them out: each key that
+    /// carries a resource value gets the value of the resource the map names, from inside the environment's network.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The map says once, for the solution, which keys of the app's settings carry which resource - and the app's
+    /// settings say which keys there are. Nothing is typed twice, and a key the app adds later that the map does not
+    /// account for refuses the definition here, instead of reaching the container with whatever value the file has.
+    /// </para>
+    /// <para>
+    /// Each resource the map names must be declared by a definition of this environment, and each blob container or
+    /// table it names must be declared by that storage definition; both are checked while the run is planned, and
+    /// the resources are started before the app. The keys are written as app settings in their <c>__</c> form. A key
+    /// the Functions host itself is started with, such as <c>FUNCTIONS_WORKER_RUNTIME</c>, keeps the host's value.
+    /// </para>
+    /// <para>
+    /// For an app without a settings file, the <c>Use{Kind}</c> bindings remain.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TMap">The map of the app's settings onto resources.</typeparam>
+    /// <param name="settings">The app's settings, such as <c>AppSettings.FromFile("local.settings.json")</c>.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="FrameworkConfigurationException">The map does not account for every key, the app's settings
+    /// are already mapped, or a key is also written by a binding or by <see cref="WithAppSetting"/>.</exception>
+    public DockerFunctionAppBuilder UseAppConfig<TMap>(AppSettings settings)
+        where TMap : AppConfigMap, new()
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        if (AppConfig is not null)
+        {
+            throw new FrameworkConfigurationException($"The Function App's settings are already mapped by {AppConfig.MapName} ('{AppConfig.Settings.Source}'); {typeof(TMap).Name} would be a second writer of the same app.")
+            {
+                RecoverySteps = ["Map the app's settings with one map: an app has one settings file, and one map accounts for all of it."],
+            };
+        }
+
+        AppConfigBinding binding = new TMap().Bind(settings);
+        foreach (string key in binding.Settings.Values.Keys)
+        {
+            if (AdditionalSettings.Keys.FirstOrDefault(handSet => SameSetting(handSet, key)) is { } handSet)
+                throw SetByHandAndByMap(handSet, binding);
+
+            foreach (SettingWrite write in ResourceBindings.SelectMany(Writes))
+            {
+                if (SameSetting(write.Name, key))
+                    throw WrittenByMapAndByBinding(write.Name, binding, write.Binding);
+            }
+        }
+
+        AppConfig = binding;
+        return this;
+    }
 
     /// <summary>
     /// Binds a storage definition into the Function App container settings, under the template's setting names.
@@ -248,6 +309,9 @@ public sealed class DockerFunctionAppBuilder
                 throw SetByHandAndByBinding(key, write.Binding);
         }
 
+        if (AppConfig is not null && AppConfig.Settings.Values.Keys.Any(mapped => SameSetting(mapped, key)))
+            throw SetByHandAndByMap(key, AppConfig);
+
         AdditionalSettings[key] = value;
         return this;
     }
@@ -283,6 +347,9 @@ public sealed class DockerFunctionAppBuilder
             if (AdditionalSettings.Keys.FirstOrDefault(key => SameSetting(key, incoming.Name)) is { } handSet)
                 throw SetByHandAndByBinding(handSet, binding);
 
+            if (AppConfig is not null && AppConfig.Settings.Values.Keys.Any(mapped => SameSetting(mapped, incoming.Name)))
+                throw WrittenByMapAndByBinding(incoming.Name, AppConfig, binding);
+
             // Within one binding, two of its resource's values under one setting name are left alone - a storage
             // binding may put its connection under the host-storage name. A declared setting is checked against
             // everything the binding writes.
@@ -312,9 +379,23 @@ public sealed class DockerFunctionAppBuilder
             .Concat(binding.DeclaredSettings.Select(pair => new SettingWrite(pair.Name, binding, null, pair.Value)));
 
     // App settings reach the host as environment variables, whose names Windows and the Functions host compare
-    // without regard to case.
+    // without regard to case, and which .NET configuration reads with '__' as ':' - so 'A__B' and 'A:B' are one setting.
     private static bool SameSetting(string left, string right)
-        => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        => string.Equals(ConfigurationForm(left), ConfigurationForm(right), StringComparison.OrdinalIgnoreCase);
+
+    private static string ConfigurationForm(string key) => key.Replace("__", ":", StringComparison.Ordinal);
+
+    private static FrameworkConfigurationException SetByHandAndByMap(string key, AppConfigBinding map)
+        => new($"App setting '{key}' is set with WithAppSetting and is a key of the app's own settings, which {map.MapName} writes from '{map.Settings.Source}'.")
+        {
+            RecoverySteps = ["Leave the key to the map - Keep(...) it there to hand the app the value its settings have - or remove WithAppSetting."],
+        };
+
+    private static FrameworkConfigurationException WrittenByMapAndByBinding(string key, AppConfigBinding map, FunctionAppResourceBinding binding)
+        => new($"App setting '{key}' is a key of the app's own settings, which {map.MapName} writes from '{map.Settings.Source}', and is written by the {binding.Kind} binding of '{binding.ResourceIdentifier}'.")
+        {
+            RecoverySteps = ["Let the map carry the key - Value(...) routes it to the resource the binding names - and drop the binding, or give the binding another setting name."],
+        };
 
     private static bool WritesTheSameValue(SettingWrite left, SettingWrite right)
         => (left.Setting, right.Setting) switch

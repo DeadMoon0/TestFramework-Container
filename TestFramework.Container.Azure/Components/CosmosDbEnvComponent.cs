@@ -68,6 +68,7 @@ internal sealed class CosmosDbEnvComponent : DockerAzureEnvComponent
 
             string connectionString = dockerEnvironment.GetEndpointMap().CreateCosmosConnectionString(container);
             ConnectionStringGuards.EnsureCosmos(connectionString);
+            string networkConnectionString = dockerEnvironment.GetEndpointMap().RewriteCosmosForContainer(connectionString);
 
             using CosmosClient client = new(connectionString, CosmosEmulator.ClientOptions());
             await WaitForGatewayAsync(client, CosmosEmulator.DescribeEndpoint(connectionString), context.Logger, context.Deadline.Token).ConfigureAwait(false);
@@ -83,6 +84,15 @@ internal sealed class CosmosDbEnvComponent : DockerAzureEnvComponent
                     ValueNames.ConnectionString,
                     ResourceVantage.Host,
                     connectionString);
+
+                // And the address a container on the network reaches it by, so an app is handed the emulator's own
+                // answer rather than each reader rewriting the host's.
+                PublishOn(context).Produce(
+                    AzureResourceKinds.CosmosDbKind,
+                    identifier,
+                    ValueNames.ConnectionString,
+                    ResourceVantage.Network,
+                    networkConnectionString);
 
                 if (dockerEnvironment.CosmosPartitionKeyPathFor(identifier) is not { } partitionKeyPath)
                     continue;

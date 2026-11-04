@@ -235,14 +235,15 @@ Runtime components then:
 
 - start the required Docker-backed emulators
 - discover mapped endpoints
-- rewrite the placeholder connection values through the endpoint map
+- publish each connection value twice, worked out through the endpoint map: for the test runner, and for a container on the network
 - keep the logical identifier contract unchanged for the timeline code
 
 This lets timeline code stay close to the non-container Azure shape while the environment swaps in Docker-backed infrastructure underneath it.
 
 ## Function App Runtime Settings
 
-Hosted Function App settings are built from descriptor resource bindings.
+Hosted Function App settings are built from descriptor resource bindings, and from the app's own settings file when
+`UseAppConfig<TMap>` maps it. Every address is the in-network value the emulator published.
 The runtime component reads each binding and maps it to concrete settings such as:
 
 - storage connection strings

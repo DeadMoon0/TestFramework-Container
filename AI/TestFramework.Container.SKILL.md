@@ -26,7 +26,8 @@
     A project that targets several frameworks is a hard error, not a silent pick: adding a framework must not quietly change what a test runs.
     Three build strategies exist. BuiltAsImage lets the SDK build the image and is the default. BuiltOnHost publishes to a temporary directory. BuiltInContainer builds inside Docker and leaves no build output on the host.
     An in-container build needs no feed credentials: the host restores with the configuration that already works, and the resolved packages are handed over as a pre-populated cache with every NuGet source cleared. It requires the target framework generation to match the SDK on the machine, because which packages count as framework-provided is SDK-version-dependent.
-    Every container has two addresses. The test process uses the host-mapped port; another container uses the network alias. UseSql and UseStub always inject the network form, so that cannot be got backwards.
+    Every container has two addresses. The test process uses the host-mapped port; another container uses the network alias. UseSql and UseStub always inject the network form, so that cannot be got backwards. Every emulator (SQL, Azurite, Cosmos, Service Bus) publishes both, as ConnectionString at ResourceVantage.Host and ResourceVantage.Network.
+    An application that ships a settings file is described once per solution by an AppConfigMap (TestFramework.Core; Azure patterns in TestFramework.Azure's AzureAppConfig) and handed every key of it with UseAppConfig<TMap>(AppSettings.FromFile(...)) - on DockerFunctionAppBuilder (written as app settings in the __ form) and on DockerApiBuilder (written into the generated settings file). Resource values come from inside the network, units by their declared name, Keep keys as the file has them, Unreachable keys get http://unreachable.invalid/. The Use{Kind}/UseSql/UseStub/WithSetting calls remain for an application without a settings file.
     Databases are reused across runs and have reset modes; applications and stubs are per-run, because there is no reset mode for a stale binary or a stale request log.
 </key_concepts>
 
@@ -45,6 +46,8 @@
     Choose a build strategy explicitly when the default does not fit: BuiltInContainer for a clean host, BuiltOnHost for speed, Image when a pipeline already produced one.
     Generate a fixture schema from models only for a database the test owns; mirror a real schema with a script when it is owned elsewhere.
     Assert that a stub received no unmatched calls; it is the only way a call to an undeclared endpoint becomes visible.
+    For an application with a settings file, prefer UseAppConfig<TMap> over per-setting bindings: the map is written once for the solution, and a key the application adds later refuses the definition instead of reaching the container with its production value. Mark keys that address services no test reaches Unreachable(...), never Keep(...).
+    Declare the many Service Bus identifiers an application names (one entity each) with one DockerServiceBusEntitiesDefinition - entities.Topic(id, topic), .Subscription(id, topic, subscription), .Queue(id, queue) - next to the topology that creates them, rather than one DockerServiceBusDefinition class per entity.
 </best_practices>
 
 <api_hints>
@@ -57,6 +60,8 @@
     - DockerStorageAccountDefinition
     - DockerCosmosDbDefinition<T>
     - DockerServiceBusDefinition
+    - DockerServiceBusEntitiesDefinition with ConfigureEntities(entities => entities.Topic(id, topic).Subscription(id, topic, subscription).Queue(id, queue)) and an optional ConfigureServiceBusTopology(...)
+    - DockerFunctionAppBuilder.UseAppConfig<TMap>(AppSettings settings) and DockerApiBuilder.UseAppConfig<TMap>(AppSettings settings), TMap : AppConfigMap, new()
     - DockerFunctionAppDefinition with a declared ContainerSource Source (project sources publish on the host: .BuiltOnHost())
     - DockerFunctionAppDefinition.Code/AdminCode: the container starts with these keys and publishes them to the run, so function-level endpoints work; never declare Code/AdminCode by hand for a container
     - DockerWebEnvironment.For<TDefinition>().Include<TDefinition>().IncludeStub<TStub>()
@@ -130,6 +135,13 @@
       only a definition without one sets PartitionKeyPath. A definition with neither is refused when it is included.
     - A Function App app setting has one writer: two bindings writing different values into one setting, or WithAppSetting on
       a setting a binding writes, are refused when the Function App is defined.
+    - UseAppConfig refuses, when the definition is built: a key the map does not account for (Core's Bind), a key also written by a
+      Use{Kind} binding, WithAppSetting, WithSetting, WithEnvironmentVariable, UseSql or UseStub (case-insensitive, ':' and '__' equal,
+      in either order), and a second UseAppConfig. When the run is planned: a resource the map names that no definition of the
+      environment declares, a blob container or table the storage definition does not declare, a queue path routed to an identifier
+      declared as a topic (or the reverse), and another application's address. The resources the map names start before the app.
+      A key the Functions host is started with (FUNCTIONS_WORKER_RUNTIME and the like) keeps the host's value.
+    - A Service Bus identifier declared by a DockerServiceBusEntitiesDefinition and by any other definition is refused when the second is included.
 </config_model>
 
 <user_requirements>

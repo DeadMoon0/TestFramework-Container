@@ -347,8 +347,27 @@ public sealed partial class DockerAzureEnvironment : EnvironmentProviderBase, IR
             }
         }
 
+        // The resources the app's own settings name, which have to be running before the app is handed them.
+        if (descriptor.AppConfig is { } appConfig)
+        {
+            foreach ((string kind, _) in AppConfigResources(appConfig))
+            {
+                if (ComponentServing(kind) is { } component)
+                    components.Add(component);
+            }
+        }
+
         return components;
     }
+
+    private static EnvComponentIdentifier? ComponentServing(string kind) => kind switch
+    {
+        AzureResourceKinds.StorageAccount => AzuriteComponentId,
+        AzureResourceKinds.CosmosDb => CosmosDbComponentId,
+        AzureResourceKinds.SqlDatabase => MsSqlComponentId,
+        AzureResourceKinds.ServiceBus => ServiceBusComponentId,
+        _ => null,
+    };
 
     /// <summary>
     /// The emulators the per-run reset has to wait for before it can purge them.

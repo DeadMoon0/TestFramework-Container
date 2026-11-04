@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using TestFramework.Container.Sources;
+using TestFramework.Core.Environment.Graph;
 using TestFramework.Core.Exceptions;
 using TestFramework.Web.Identifier;
 using TestFramework.Web.Sql;
@@ -67,6 +68,7 @@ public sealed class DockerApiBuilder(Type definitionType)
     private readonly Dictionary<string, string> _environmentVariables = new(StringComparer.Ordinal);
     private readonly List<DockerApiSqlBinding> _sqlBindings = [];
     private readonly List<DockerApiStubBinding> _stubBindings = [];
+    private AppConfigBinding? _appConfig;
     private string _environmentName = DockerWebDefaults.ApiEnvironmentName;
     private string? _healthPath = DockerWebDefaults.ApiHealthPath;
     private string? _image;
@@ -198,11 +200,66 @@ public sealed class DockerApiBuilder(Type definitionType)
     }
 
     /// <summary>
+    /// Hands the application every one of its own settings, as its settings file lays them out: each key that carries
+    /// a resource value gets the value of the resource the map names, from inside the environment's network.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The map says once, for the solution, which keys of the application's settings carry which resource - and the
+    /// settings say which keys there are. Nothing is typed twice, and a key the application adds later that the map
+    /// does not account for refuses the definition, instead of reaching the container with the value its file has.
+    /// The keys are written into the generated settings file.
+    /// </para>
+    /// <para>
+    /// Each resource the map names must be a database or a stub this environment declares; that is checked while the
+    /// run is planned. Every key has one writer: a key also set with <see cref="WithSetting"/>,
+    /// <see cref="WithEnvironmentVariable"/>, <see cref="UseSql{TDefinition}"/> or <see cref="UseStub{TStub}"/> is
+    /// refused, and so is a second map. For an application without a settings file, those remain.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TMap">The map of the application's settings onto resources.</typeparam>
+    /// <param name="settings">The application's settings, such as <c>AppSettings.FromFile("appsettings.json")</c>.</param>
+    /// <exception cref="FrameworkConfigurationException">The map does not account for every key, or the settings are
+    /// already mapped.</exception>
+    public DockerApiBuilder UseAppConfig<TMap>(AppSettings settings)
+        where TMap : AppConfigMap, new()
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+
+        if (_appConfig is not null)
+        {
+            throw new FrameworkConfigurationException($"'{definitionType.Name}' already maps its application's settings with {_appConfig.MapName} ('{_appConfig.Settings.Source}'); {typeof(TMap).Name} would be a second writer of the same application.")
+            {
+                RecoverySteps = ["Map the application's settings with one map: an application has one settings file, and one map accounts for all of it."],
+            };
+        }
+
+        _appConfig = new TMap().Bind(settings);
+        return this;
+    }
+
+    /// <summary>
     /// Validates and returns the collected declaration.
     /// </summary>
     /// <exception cref="FrameworkConfigurationException">The declaration is inconsistent.</exception>
     public DockerApiSpec Build()
     {
+        if (_appConfig is { } appConfig)
+        {
+            // One writer per key, compared as configuration compares them: without regard to case, and with '__' as ':'.
+            string[] written = [.. appConfig.Settings.Values.Keys
+                .Where(key => _settings.Keys.Concat(BoundPaths).Concat(_environmentVariables.Keys).Any(other => SameKey(other, key)))
+                .Order(StringComparer.OrdinalIgnoreCase)];
+
+            if (written.Length > 0)
+            {
+                throw new FrameworkConfigurationException($"'{definitionType.Name}' writes {string.Join(", ", written.Select(key => $"'{key}'"))} both from its application's settings, which {appConfig.MapName} maps, and with WithSetting, WithEnvironmentVariable, UseSql or UseStub, so the value that would win is not obvious.")
+                {
+                    RecoverySteps = ["Leave the key to the map - Value(...) routes it to a resource, Keep(...) keeps the file's value - and remove the other writer."],
+                };
+            }
+        }
+
         string[] collisions = [.. BoundPaths
             .Where(path => _settings.ContainsKey(path))
             .Distinct(StringComparer.OrdinalIgnoreCase)];
@@ -227,8 +284,14 @@ public sealed class DockerApiBuilder(Type definitionType)
             _settings,
             _environmentVariables,
             [.. _sqlBindings],
-            [.. _stubBindings]);
+            [.. _stubBindings])
+        {
+            AppConfig = _appConfig,
+        };
     }
+
+    private static bool SameKey(string left, string right)
+        => string.Equals(left.Replace("__", ":", StringComparison.Ordinal), right.Replace("__", ":", StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
 
     private IEnumerable<string> BoundPaths
         => _sqlBindings.Select(binding => binding.SettingPath).Concat(_stubBindings.Select(binding => binding.SettingPath));
@@ -340,6 +403,12 @@ public sealed record DockerApiSpec
     /// Configuration values carrying stub addresses.
     /// </summary>
     public IReadOnlyList<DockerApiStubBinding> StubBindings { get; }
+
+    /// <summary>
+    /// The application's own settings, mapped onto the environment's resources, or <see langword="null"/> when the
+    /// definition maps none.
+    /// </summary>
+    public AppConfigBinding? AppConfig { get; internal init; }
 
     /// <summary>
     /// Returns the runtime image for a target framework moniker.
