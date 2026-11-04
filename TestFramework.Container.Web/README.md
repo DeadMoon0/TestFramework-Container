@@ -232,7 +232,7 @@ internal sealed class OrdersApiMap : AppConfigMap
         .Value("ConnectionStrings:Sales", _ => AppConfigTarget.Of(WebResourceKinds.SqlKind, ValueNames.ConnectionString, "sales"))
         .Value("Services:Payments:BaseUrl", _ => AppConfigTarget.Of(WebResourceKinds.StubKind, ValueNames.BaseUrl, "payments"))
         .Unreachable("Services:Pricing:BaseUrl")
-        .Keep("Features:{feature}", "Logging:LogLevel:{category}");
+        .Keep("Features:FastCheckout", "Logging:LogLevel:Default");
 }
 
 internal sealed class MappedOrdersApiDefinition : DockerApiDefinition
@@ -247,6 +247,11 @@ internal sealed class MappedOrdersApiDefinition : DockerApiDefinition
         .UseAppConfig<OrdersApiMap>(AppSettings.FromFile("../Orders.Api/appsettings.json"));
 }
 ```
+
+A relative path is read from the current directory - the test's output folder - so link the application's settings
+file into the test project with `CopyToOutputDirectory`, rather than pointing at its source location. `Keep` names the
+settings it keeps: a placeholder may select an instance (`Bus:Entities:{entity}:ConnectionName`) but not the setting
+itself, so a key the application adds under a kept section is refused rather than kept unchecked.
 
 Every key lands in the generated settings file: a database's or stub's address as a container on the network reaches
 it, kept keys as the file has them, and `http://unreachable.invalid/` for every key marked unreachable. A key the map

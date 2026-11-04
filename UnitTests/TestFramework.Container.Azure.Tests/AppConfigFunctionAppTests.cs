@@ -219,7 +219,7 @@ public class AppConfigFunctionAppTests
             .BlobConnection("Storage:ConnectionString", _ => "orders-storage")
             .BlobContainerName("Storage:InvoiceContainer", _ => ("orders-storage", "invoices"))
             .Unreachable("Pricing:BaseUrl")
-            .Keep("Features:{feature}");
+            .Keep("Features:FastCheckout");
     }
 
     internal sealed class OrdersStorageDefinition : DockerStorageAccountDefinition

@@ -241,7 +241,7 @@ public sealed class OrdersAppMap : AppConfigMap
         .BlobConnection("Storage:ConnectionString", _ => "orders-storage")
         .BlobContainerName("Storage:InvoiceContainer", _ => ("orders-storage", "invoices"))
         .Unreachable("Pricing:BaseUrl")
-        .Keep("Features:{feature}", "FUNCTIONS_WORKER_RUNTIME");
+        .Keep("Features:FastCheckout", "FUNCTIONS_WORKER_RUNTIME");
 }
 ```
 
@@ -281,6 +281,11 @@ public sealed class OrdersFunctionApp : DockerFunctionAppDefinition
         => builder.UseAppConfig<OrdersAppMap>(AppSettings.FromFile("../Orders/local.settings.json"));
 }
 ```
+
+A relative path is read from the current directory - the test's output folder - so link the application's settings
+file into the test project with `CopyToOutputDirectory`, rather than pointing at its source location. `Keep` names the
+settings it keeps: a placeholder may select an instance (`Bus:Entities:{entity}:ConnectionName`) but not the setting
+itself, so a key the application adds under a kept section is refused rather than kept unchecked.
 
 At container start every key is written as an app setting in its `__` form: resource values as a container on the
 network reaches them, units by the name their storage definition declares, kept keys as the file has them, and

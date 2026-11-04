@@ -13,7 +13,7 @@ internal sealed class OrdersApiMap : AppConfigMap
         .Value("ConnectionStrings:Sales", _ => AppConfigTarget.Of(WebResourceKinds.SqlKind, ValueNames.ConnectionString, "sales"))
         .Value("Services:Payments:BaseUrl", _ => AppConfigTarget.Of(WebResourceKinds.StubKind, ValueNames.BaseUrl, "payments"))
         .Unreachable("Services:Pricing:BaseUrl")
-        .Keep("Features:{feature}", "Logging:LogLevel:{category}");
+        .Keep("Features:FastCheckout", "Logging:LogLevel:Default");
 }
 
 internal sealed class MappedOrdersApiDefinition : DockerApiDefinition

@@ -41,7 +41,7 @@ public class AppConfigApiSmokeTests
         protected override void Map(AppConfigMapBuilder map) => map
             .Value("ConnectionStrings:Sales", _ => AppConfigTarget.Of(WebResourceKinds.SqlKind, ValueNames.ConnectionString, "mapped-sales"))
             .Unreachable("Pricing:BaseUrl")
-            .Keep("Features:{feature}");
+            .Keep("Features:FastCheckout");
     }
 
     private sealed class MappedSalesSqlDefinition : DockerSqlDefinition

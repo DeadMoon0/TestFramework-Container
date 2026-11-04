@@ -160,7 +160,7 @@ public class AppConfigApiTests
             .Value("ConnectionStrings:Sales", _ => AppConfigTarget.Of(WebResourceKinds.SqlKind, ValueNames.ConnectionString, "sales"))
             .Value("Services:Payments:BaseUrl", _ => AppConfigTarget.Of(WebResourceKinds.StubKind, ValueNames.BaseUrl, "payments"))
             .Unreachable("Pricing:BaseUrl")
-            .Keep("Features:{feature}");
+            .Keep("Features:FastCheckout");
     }
 
     private sealed class SalesSqlDefinition : DockerSqlDefinition

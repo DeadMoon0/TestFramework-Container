@@ -21,7 +21,7 @@ public sealed class OrdersAppMap : AppConfigMap
         .BlobConnection("Storage:ConnectionString", _ => "orders-storage")
         .BlobContainerName("Storage:InvoiceContainer", _ => ("orders-storage", "invoices"))
         .Unreachable("Pricing:BaseUrl")
-        .Keep("Features:{feature}", "FUNCTIONS_WORKER_RUNTIME");
+        .Keep("Features:FastCheckout", "FUNCTIONS_WORKER_RUNTIME");
 }
 #endregion
 

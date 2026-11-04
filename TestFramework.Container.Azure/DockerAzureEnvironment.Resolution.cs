@@ -64,6 +64,9 @@ public sealed partial class DockerAzureEnvironment
         while (CaptureAppConfigUsage())
             CaptureActivatedDefinitionUsage(contractBindings);
 
+        // Again once nothing more is activated: a Function App the loop brought in is held to the same checks.
+        EnsureAppConfigIsServed();
+
         if (UsedFunctionAppIdentifiers.Count > 0)
             resolved.Add(FunctionAppComponentId);
         if (UsedStorageAccountIdentifiers.Count > 0)
