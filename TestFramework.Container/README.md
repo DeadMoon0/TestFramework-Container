@@ -37,9 +37,10 @@ Targets `net8.0` and `net10.0`.
 | `ContainerRuntime` | does that once per process, and both network components call it first |
 | `ContainerPortBinding` | publishes ports on `127.0.0.1` when the daemon is on this machine |
 | `ContainerStartCoordinator` | starts one component's containers at once and cleans up a failed batch |
+| `ContainerStartup` | builds and starts one container, builds it again after a host-port collision, removes it if it fails |
 | `MsSqlContainerFactory` | builds a SQL Server container from shared settings |
 
-## Three Things That Happen Without Being Asked
+## Four Things That Happen Without Being Asked
 
 `ContainerRuntime.EnsureReadyAsync` runs as the first statement of the network component in both the
 Azure and the Web environment, which is the root every other component depends on. On Windows it points
@@ -54,6 +55,15 @@ Server or a storage emulator a test brought up is not reachable from the rest of
 length of the run. It falls back to `0.0.0.0` when the daemon is remote or in Docker-in-Docker, where
 the test process reaches the container over the network. Set `TESTFRAMEWORK_CONTAINER_HOST_IP` to decide
 explicitly.
+
+`ContainerStartup` builds a container again when its start fails with `bind: address already in use`
+on a port Docker assigned. Docker draws those ports from the range the operating system also uses for
+outbound source ports, so a socket on the host can already hold the one it picks, and Docker never
+retries. The failed container is removed and a new one gets the allocator's next port, up to five
+attempts, each logged with the address it collided on. A collision on a port asked for by number, and
+every other start failure, is not retried. Publishing on loopback makes the collision rarer, not
+impossible: the test's own connections to published ports are loopback traffic too. The lasting fix is a
+Docker host whose published-port range the ephemeral range does not overlap.
 
 `ContainerLeftovers.SweepAsync` starts from the same place, detached, and removes what a killed test
 host leaves behind. Ryuk reaps containers, networks and volumes and nothing else, so a run that is

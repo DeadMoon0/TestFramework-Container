@@ -28,7 +28,7 @@ namespace TestFramework.Container;
 /// <para>
 /// A start that fails partway is the other half, and the one this type cannot see: the failed start never
 /// returned its container. So each start owns its own container until it returns, by bringing it up
-/// through <see cref="ContainerStartup.BringUpAsync{TResult}"/>, which removes it if the start throws.
+/// through <see cref="ContainerStartup.BringUpAsync{TContainer, TResult}(Func{TContainer}, ScopedLogger?, Func{TContainer, Task{TResult}}, CancellationToken)"/>, which removes it if the start throws.
 /// </para>
 /// <para>
 /// The results come back in the order the items were passed in, whatever order the starts finished in,

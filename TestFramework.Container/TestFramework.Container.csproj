@@ -5,7 +5,7 @@
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<IsTestProject>false</IsTestProject>
 		<Title>TestFramework.Container</Title>
-		<Version>0.5.1</Version>
+		<Version>0.6.0</Version>
 		<Authors>DeadMoon0</Authors>
 		<Product>TestFramework</Product>
 		<Description>Shared Docker building blocks for TestFramework container environments: declaring where an application comes from and building it, network creation, host and network endpoint addressing, readiness waits and container log capture.</Description>
@@ -17,7 +17,7 @@
 		<PackageTags>Test;UnitTest;IntegrationTest;Framework;Timeline;Docker</PackageTags>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<Copyright>Copyright (c) DeadMoon0 2026</Copyright>
-		<PackageReleaseNotes>Needs TestFramework.Core 0.7.2. Nothing else changed.</PackageReleaseNotes>
+		<PackageReleaseNotes>ContainerStartup.BringUpAsync now takes a function that builds the container and starts it itself; a caller no longer calls StartAsync. A start that collides with a host socket on a port Docker assigned is retried with a new container, up to five times.</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<ItemGroup>

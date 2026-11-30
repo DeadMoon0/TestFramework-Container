@@ -24,6 +24,13 @@ namespace TestFramework.Container;
 /// remote daemon or Docker-in-Docker the test process reaches the container over the network, so the
 /// binding stays on every interface. Set <c>TESTFRAMEWORK_CONTAINER_HOST_IP</c> to decide explicitly.
 /// </para>
+/// <para>
+/// Loopback also makes a start that fails with <c>bind: address already in use</c> rarer, but not impossible.
+/// Docker draws the ports it assigns from the range the operating system uses for outbound source ports; a
+/// listener on loopback no longer meets the connections that leave for other machines, but it still meets
+/// every loopback connection, and the test's own traffic to published ports is exactly that.
+/// <see cref="ContainerStartup"/> builds and starts such a container again.
+/// </para>
 /// </remarks>
 public static class ContainerPortBinding
 {
