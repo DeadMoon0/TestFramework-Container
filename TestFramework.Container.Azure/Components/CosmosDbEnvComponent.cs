@@ -60,12 +60,8 @@ internal sealed class CosmosDbEnvComponent : DockerAzureEnvComponent
         if (cosmosImage.Contains("vnext-preview", StringComparison.OrdinalIgnoreCase))
             builder = builder.WithCommand("--protocol", "https");
 
-        IContainer container = builder.Build();
-
-        return await ContainerStartup.BringUpAsync(container, context.Logger, async () =>
+        return await ContainerStartup.BringUpAsync(builder.Build, context.Logger, async container =>
         {
-            await container.StartAsync(context.Deadline.Token).ConfigureAwait(false);
-
             string connectionString = dockerEnvironment.GetEndpointMap().CreateCosmosConnectionString(container);
             ConnectionStringGuards.EnsureCosmos(connectionString);
             string networkConnectionString = dockerEnvironment.GetEndpointMap().RewriteCosmosForContainer(connectionString);
@@ -105,7 +101,7 @@ internal sealed class CosmosDbEnvComponent : DockerAzureEnvComponent
             }
 
             return container;
-        }).ConfigureAwait(false);
+        }, context.Deadline.Token).ConfigureAwait(false);
     }
 
     public override async Task DeconstructAsync(object? state, IEnvironmentProvider environment, RunContext context)

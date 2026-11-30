@@ -50,19 +50,18 @@ internal sealed class ServiceBusEnvComponent : DockerAzureEnvComponent
         // with no diff on their side. §5's third demand, and the reason a finished run is worth handing over.
         context.EffectiveSettings.Record(ImageSource, "servicebus:Image", serviceBusImage);
 
-        ServiceBusContainer container = new ServiceBusBuilder(serviceBusImage)
+        ServiceBusBuilder builder = new ServiceBusBuilder(serviceBusImage)
             .WithAcceptLicenseAgreement(true)
             .WithMsSqlContainer(network, sql.Container, ServiceBusBuilder.DatabaseNetworkAlias, sql.Password)
             .WithConfig(materializedTopology.ConfigPath)
             .WithNetworkAliases(DockerAzureEnvironment.ServiceBusNetworkAlias)
-            .WithCreateParameterModifier(ContainerPortBinding.Apply)
-            .Build();
+            .WithCreateParameterModifier(ContainerPortBinding.Apply);
 
         // Once the emulator is up its runtime state owns the topology file; until then, a start that fails
         // would leave the file to the one-day sweep.
         try
         {
-            return await BringUpAsync(context, dockerEnvironment, container, materializedTopology).ConfigureAwait(false);
+            return await BringUpAsync(context, dockerEnvironment, builder, materializedTopology).ConfigureAwait(false);
         }
         catch
         {
@@ -71,11 +70,9 @@ internal sealed class ServiceBusEnvComponent : DockerAzureEnvComponent
         }
     }
 
-    private Task<ServiceBusRuntimeState> BringUpAsync(RunContext context, DockerAzureEnvironment dockerEnvironment, ServiceBusContainer container, MaterializedServiceBusTopology materializedTopology)
-        => ContainerStartup.BringUpAsync(container, context.Logger, async () =>
+    private Task<ServiceBusRuntimeState> BringUpAsync(RunContext context, DockerAzureEnvironment dockerEnvironment, ServiceBusBuilder builder, MaterializedServiceBusTopology materializedTopology)
+        => ContainerStartup.BringUpAsync(builder.Build, context.Logger, async container =>
         {
-            await container.StartAsync(context.Deadline.Token).ConfigureAwait(false);
-
             string connectionString = container.GetConnectionString();
             ConnectionStringGuards.EnsureServiceBus(connectionString);
             string networkConnectionString = dockerEnvironment.GetEndpointMap().RewriteServiceBusForContainer(connectionString);
@@ -106,7 +103,7 @@ internal sealed class ServiceBusEnvComponent : DockerAzureEnvComponent
             }
 
             return new ServiceBusRuntimeState(container, materializedTopology.IsTemporary ? materializedTopology.ConfigPath : null);
-        });
+        }, context.Deadline.Token);
 
     public override async Task DeconstructAsync(object? state, IEnvironmentProvider environment, RunContext context)
     {

@@ -58,20 +58,16 @@ internal sealed class SqlServerEnvComponent : WebEnvComponentBase
         // creation starts, and a value on the instance is one that two runs sharing it would both claim.
         string password = webEnvironment.PinnedSqlPassword ?? MsSqlContainerFactory.CreateMsSqlPassword();
 
-        MsSqlContainer container = MsSqlContainerFactory.Create(
-            new MsSqlContainerOptions
-            {
-                Image = webEnvironment.SqlImage,
-                Password = password,
-                MemoryLimitMb = webEnvironment.SqlMemoryLimitMb,
-                NetworkAliases = [DockerWebDefaults.MsSqlNetworkAlias],
-            },
-            network);
-
-        return await ContainerStartup.BringUpAsync(container, context.Logger, async () =>
+        MsSqlContainerOptions options = new()
         {
-            await container.StartAsync(context.Deadline.Token).ConfigureAwait(false);
+            Image = webEnvironment.SqlImage,
+            Password = password,
+            MemoryLimitMb = webEnvironment.SqlMemoryLimitMb,
+            NetworkAliases = [DockerWebDefaults.MsSqlNetworkAlias],
+        };
 
+        return await ContainerStartup.BringUpAsync(() => MsSqlContainerFactory.Create(options, network), context.Logger, async container =>
+        {
             // A started container is not a usable server, and publishing an address before the server
             // answers turns a startup race into a confusing failure much later.
             string serverConnectionString = container.GetConnectionString();
@@ -96,7 +92,7 @@ internal sealed class SqlServerEnvComponent : WebEnvComponentBase
             }
 
             return new SqlServerComponentState(container, databases);
-        }).ConfigureAwait(false);
+        }, context.Deadline.Token).ConfigureAwait(false);
     }
 
     public override async Task DeconstructAsync(object? state, IEnvironmentProvider environment, RunContext context)

@@ -53,20 +53,16 @@ internal sealed class MsSqlEnvComponent : DockerAzureEnvComponent
         // Before the container starts: the names are the run's, and a refusal needs no server.
         dockerEnvironment.RefuseSharedSchemaOwnership(context);
 
-        MsSqlContainer container = MsSqlContainerFactory.Create(
-            new MsSqlContainerOptions
-            {
-                Image = msSqlImage,
-                Password = password,
-                MemoryLimitMb = dockerEnvironment.GetMsSqlMemoryLimitMb(),
-                NetworkAliases = [ServiceBusBuilder.DatabaseNetworkAlias],
-            },
-            network);
-
-        return await ContainerStartup.BringUpAsync(container, context.Logger, async () =>
+        MsSqlContainerOptions options = new()
         {
-            await container.StartAsync(context.Deadline.Token).ConfigureAwait(false);
+            Image = msSqlImage,
+            Password = password,
+            MemoryLimitMb = dockerEnvironment.GetMsSqlMemoryLimitMb(),
+            NetworkAliases = [ServiceBusBuilder.DatabaseNetworkAlias],
+        };
 
+        return await ContainerStartup.BringUpAsync(() => MsSqlContainerFactory.Create(options, network), context.Logger, async container =>
+        {
             string serverConnectionString = container.GetConnectionString();
             await ContainerReadiness.WaitForSqlAsync(serverConnectionString, dockerEnvironment.GetMsSqlReadinessTimeout(), "the SQL container", context.Deadline.Token).ConfigureAwait(false);
             ConnectionStringGuards.EnsureSql(serverConnectionString);
@@ -105,7 +101,7 @@ internal sealed class MsSqlEnvComponent : DockerAzureEnvComponent
             }
 
             return new MsSqlRuntimeState(container, password);
-        }).ConfigureAwait(false);
+        }, context.Deadline.Token).ConfigureAwait(false);
     }
 
     public override async Task DeconstructAsync(object? state, IEnvironmentProvider environment, RunContext context)

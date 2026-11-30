@@ -111,21 +111,21 @@ internal sealed class StubEnvComponent : WebEnvComponentBase
     {
         IReadOnlyList<StubMapping> mappings = definition.Build();
         string alias = NetworkAlias(definition.Identifier);
-        IContainer container = BuildContainer(webEnvironment, definition.Identifier, mappings, network, alias);
-
         logger.LogInformation("Stub '{0}' starts with {1} mapping(s) on image '{2}'.", definition.Identifier, mappings.Count, webEnvironment.StubImage);
 
-        return await ContainerStartup.BringUpAsync(container, logger, async () =>
+        return await ContainerStartup.BringUpAsync(
+            () => BuildContainer(webEnvironment, definition.Identifier, mappings, network, alias),
+            (container, token) => StartAsync(container, definition.Identifier, webEnvironment.StubImage, logger, token),
+            logger,
+            async container =>
         {
-            await StartAsync(container, definition.Identifier, webEnvironment.StubImage, logger, cancellationToken).ConfigureAwait(false);
-
             Uri hostBaseUrl = ContainerEndpoints.HostEndpoint(container, DockerWebDefaults.StubInternalPort);
             Uri networkBaseUrl = ContainerEndpoints.NetworkEndpoint(alias, DockerWebDefaults.StubInternalPort);
 
             await WaitForReadinessAsync(container, definition.Identifier, hostBaseUrl, logger, cancellationToken).ConfigureAwait(false);
 
             return new StartedStub(definition.Identifier, container, hostBaseUrl, networkBaseUrl, mappings.Count);
-        }).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     private sealed record StartedStub(string Identifier, IContainer Container, Uri HostBaseUrl, Uri NetworkBaseUrl, int DeclaredMappings);

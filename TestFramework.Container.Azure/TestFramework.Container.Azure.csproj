@@ -17,7 +17,7 @@
 		<PackageTags>Test;UnitTest;IntegrationTest;Framework;Timeline;Docker;Azure</PackageTags>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<Copyright>Copyright (c) DeadMoon0 2026</Copyright>
-		<PackageReleaseNotes>Needs TestFramework.Core 0.9.0 and Azure 0.7.0. Nothing else changed.</PackageReleaseNotes>
+		<PackageReleaseNotes>Needs TestFramework.Core 0.9.0, Azure 0.7.0 and Container 0.6.0. A container whose start collides with a host socket on its Docker-assigned port is now built and started again instead of failing the run.</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -30,7 +30,7 @@
 		<!-- Container is consumed as a published package, not as a project, so the dependency this
 		     package declares is exactly the one a consumer resolves. Container must be published
 		     before this package ships against it. -->
-		<PackageReference Include="TestFramework.Container" Version="0.5.0" />
+		<PackageReference Include="TestFramework.Container" Version="0.6.0" />
 	</ItemGroup>
 
 	<ItemGroup>

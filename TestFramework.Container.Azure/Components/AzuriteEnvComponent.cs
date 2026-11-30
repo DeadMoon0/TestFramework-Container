@@ -41,20 +41,17 @@ internal sealed class AzuriteEnvComponent : DockerAzureEnvComponent
         // with no diff on their side. §5's third demand, and the reason a finished run is worth handing over.
         context.EffectiveSettings.Record(ImageSource, "azurite:Image", azuriteImage);
 
-        IContainer container = new ContainerBuilder(azuriteImage)
+        ContainerBuilder builder = new ContainerBuilder(azuriteImage)
             .WithNetwork(network)
             .WithNetworkAliases(DockerAzureEnvironment.AzuriteNetworkAlias)
             .WithPortBinding(10000, true)
             .WithPortBinding(10001, true)
             .WithPortBinding(10002, true)
             .WithCreateParameterModifier(ContainerPortBinding.Apply)
-            .WithCommand("azurite", "--blobHost", "0.0.0.0", "--queueHost", "0.0.0.0", "--tableHost", "0.0.0.0", "--skipApiVersionCheck")
-            .Build();
+            .WithCommand("azurite", "--blobHost", "0.0.0.0", "--queueHost", "0.0.0.0", "--tableHost", "0.0.0.0", "--skipApiVersionCheck");
 
-        return await ContainerStartup.BringUpAsync(container, context.Logger, async () =>
+        return await ContainerStartup.BringUpAsync(builder.Build, context.Logger, async container =>
         {
-            await container.StartAsync(context.Deadline.Token).ConfigureAwait(false);
-
             string connectionString = dockerEnvironment.GetEndpointMap().CreateAzuriteConnectionString(container);
             ConnectionStringGuards.EnsureAzurite(connectionString);
             string networkConnectionString = dockerEnvironment.GetEndpointMap().RewriteStorageForContainer(connectionString);
@@ -85,7 +82,7 @@ internal sealed class AzuriteEnvComponent : DockerAzureEnvComponent
             }
 
             return container;
-        }).ConfigureAwait(false);
+        }, context.Deadline.Token).ConfigureAwait(false);
     }
 
     public override async Task DeconstructAsync(object? state, IEnvironmentProvider environment, RunContext context)

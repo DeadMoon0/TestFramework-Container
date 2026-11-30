@@ -147,17 +147,18 @@ internal sealed class ApiEnvComponent : WebEnvComponentBase
     private static async Task<StartedApi> StartApiAsync(PlannedApi planned, INetwork network, ScopedLogger logger, CancellationToken cancellationToken)
     {
         string alias = NetworkAlias(planned.Definition.Identifier);
-        IContainer container = BuildContainer(planned, network, alias);
-        return await ContainerStartup.BringUpAsync(container, logger, async () =>
+        return await ContainerStartup.BringUpAsync(
+            () => BuildContainer(planned, network, alias),
+            (container, token) => StartAsync(container, planned.Definition, planned.Image, logger, token),
+            logger,
+            async container =>
         {
-            await StartAsync(container, planned.Definition, planned.Image, logger, cancellationToken).ConfigureAwait(false);
-
             Uri baseUrl = ContainerEndpoints.HostEndpoint(container, planned.Spec.InternalPort);
             Uri networkBaseUrl = ContainerEndpoints.NetworkEndpoint(alias, planned.Spec.InternalPort);
             await WaitForReadinessAsync(container, planned.Definition, planned.Spec, baseUrl, logger, cancellationToken).ConfigureAwait(false);
 
             return new StartedApi(planned, container, baseUrl, networkBaseUrl);
-        }).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     private sealed record PlannedApi(DockerApiDefinition Definition, DockerApiSpec Spec, ContainerSourcePlan Plan, string Image, string SettingsFileName, string SettingsJson);

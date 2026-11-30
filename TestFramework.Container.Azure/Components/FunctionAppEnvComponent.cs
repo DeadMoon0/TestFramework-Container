@@ -268,12 +268,10 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
         foreach ((string key, string value) in plan.AppSettings)
             builder = builder.WithEnvironment(key, value);
 
-        IContainer container = builder.Build();
         logger.LogInformation("Function App '{0}' starting image '{1}' with mount '{2}' -> '{3}'.", plan.Identifier, plan.Image, plan.PayloadDirectory, FunctionAppRoot);
 
-        return await ContainerStartup.BringUpAsync(container, logger, async () =>
+        return await ContainerStartup.BringUpAsync(builder.Build, logger, async container =>
         {
-            await container.StartAsync(cancellationToken).ConfigureAwait(false);
             logger.LogInformation("Function App '{0}' container '{1}' started. Waiting for host readiness.", plan.Identifier, container.Id);
 
             string baseUrl = endpointMap.GetFunctionAppBaseUrl(container);
@@ -281,7 +279,7 @@ internal sealed class FunctionAppEnvComponent(DockerAzureEnvironment owner) : Do
             logger.LogInformation("Function App '{0}' is reachable at '{1}'.", plan.Identifier, baseUrl);
 
             return new StartedFunctionApp(plan.Identifier, container, baseUrl, plan.PayloadDirectory, plan.Plan, plan.Keys);
-        }).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     private sealed record PlannedFunctionApp(string Identifier, string Image, string PayloadDirectory, IReadOnlyDictionary<string, string> AppSettings, ContainerSourcePlan Plan, FunctionAppKeys Keys);

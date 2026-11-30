@@ -262,12 +262,12 @@ internal sealed class SiteEnvComponent : WebEnvComponentBase
     private static async Task<StartedSite> StartSiteAsync(PlannedSite planned, INetwork network, ScopedLogger logger, CancellationToken cancellationToken)
     {
         string identifier = planned.Definition.Identifier;
-        IContainer container = BuildContainer(planned, network, NetworkAlias(identifier));
-
-        return await ContainerStartup.BringUpAsync(container, logger, async () =>
+        return await ContainerStartup.BringUpAsync(
+            () => BuildContainer(planned, network, NetworkAlias(identifier)),
+            (container, token) => StartAsync(container, identifier, ServingImage(planned), logger, token),
+            logger,
+            async container =>
         {
-            await StartAsync(container, identifier, ServingImage(planned), logger, cancellationToken).ConfigureAwait(false);
-
             // Before the readiness wait, so the site is never reported ready while it still serves the image's own
             // page instead of the payload.
             if (planned.Plan.Kind != SiteSourceKind.Image)
@@ -277,7 +277,7 @@ internal sealed class SiteEnvComponent : WebEnvComponentBase
             await WaitForReadinessAsync(container, identifier, planned.Spec, baseUrl, logger, cancellationToken).ConfigureAwait(false);
 
             return new StartedSite(planned, container, baseUrl);
-        }).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     private static string ServingImage(PlannedSite planned)
