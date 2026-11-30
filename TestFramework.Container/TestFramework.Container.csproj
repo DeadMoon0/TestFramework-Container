@@ -5,7 +5,7 @@
 		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 		<IsTestProject>false</IsTestProject>
 		<Title>TestFramework.Container</Title>
-		<Version>0.5.0</Version>
+		<Version>0.5.1</Version>
 		<Authors>DeadMoon0</Authors>
 		<Product>TestFramework</Product>
 		<Description>Shared Docker building blocks for TestFramework container environments: declaring where an application comes from and building it, network creation, host and network endpoint addressing, readiness waits and container log capture.</Description>
@@ -17,7 +17,7 @@
 		<PackageTags>Test;UnitTest;IntegrationTest;Framework;Timeline;Docker</PackageTags>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<Copyright>Copyright (c) DeadMoon0 2026</Copyright>
-		<PackageReleaseNotes>BREAKING - needs TestFramework.Core 0.7.0; ContainerRuntime.EnsureInitialized is EnsureReadyAsync, ContainerStartup.BringUpAsync and ContainerStartCoordinator.StartAllAsync take the logger they report a failed removal to, and optional parameters became overloads. A built image is reused only while its project's sources are unchanged, and readiness waits end with the step's deadline.</PackageReleaseNotes>
+		<PackageReleaseNotes>Needs TestFramework.Core 0.7.2. Nothing else changed.</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<ItemGroup>

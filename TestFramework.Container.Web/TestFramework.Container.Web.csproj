@@ -17,7 +17,7 @@
 		<PackageTags>Test;UnitTest;IntegrationTest;Framework;Timeline;Docker;Web;Sql;SqlServer</PackageTags>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<Copyright>Copyright (c) DeadMoon0 2026</Copyright>
-		<PackageReleaseNotes>Needs TestFramework.Core 0.8.0. New: DockerApiBuilder.UseAppConfig&lt;TMap&gt;(AppSettings) hands an application every key of its own settings file from the environment, as an AppConfigMap describes it once for the solution.</PackageReleaseNotes>
+		<PackageReleaseNotes>Needs TestFramework.Core 0.8.0, Web 0.7.0 and Config 0.5.0. New: DockerApiBuilder.UseAppConfig&lt;TMap&gt;(AppSettings) hands an application every key of its own settings file from the environment.</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -41,9 +41,9 @@
 		<PackageReference Include="SSH.NET" Version="2026.0.0" />
 		<PackageReference Include="Testcontainers" Version="4.11.0" />
 		<PackageReference Include="Testcontainers.MsSql" Version="4.11.0" />
-		<PackageReference Include="TestFramework.Config" Version="0.4.0" />
+		<PackageReference Include="TestFramework.Config" Version="0.5.0" />
 		<PackageReference Include="TestFramework.Core" Version="0.8.0" />
-		<PackageReference Include="TestFramework.Web" Version="0.6.0" />
+		<PackageReference Include="TestFramework.Web" Version="0.7.0" />
 	</ItemGroup>
 
 	<ItemGroup>
